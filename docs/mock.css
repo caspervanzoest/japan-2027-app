@@ -298,7 +298,8 @@ a{color:inherit;text-decoration:none}
 @media (max-width:640px){
   html[data-gallery=""] .homebar{display:none}
   html[data-gallery=""] .tabbar{height:calc(58px + env(safe-area-inset-bottom))}
-  html[data-gallery=""] .screen{padding-top:env(safe-area-inset-top)}
+  /* iOS vervaagt de rand direct onder de statusbalk: eerste regel iets lager */
+  html[data-gallery=""] .screen{padding-top:calc(env(safe-area-inset-top) + 16px)}
   html[data-gallery=""] .show{padding-top:calc(env(safe-area-inset-top) + 40px)}
   .ctrl.open{display:block;position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 44px);z-index:100;background:#fff;border-radius:16px;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.3);width:auto}
   .mockbtn{display:block}
