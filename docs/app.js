@@ -37,7 +37,7 @@ const LK = {eten:'食',gekocht:'買',bezocht:'行'};
 const PRESETS = {
   'nu':{}, 'avond':{moment:'avond'}, 'reisdag':{moment:'reis'}, 'terug':{moment:'terug'}, 'na':{moment:'na'}, 'vertrek':{moment:'pre'},
   'nu-donker':{moment:'avond',theme:'dark'},
-  'reis':{tab:'reis'}, 'dag4':{moment:'reis',tab:'reis',stack:[{v:'dag',id:4}]}, 'dag7':{tab:'reis',stack:[{v:'dag',id:7}]}, 'dag10':{tab:'reis',stack:[{v:'dag',id:10}]}, 'dag2':{tab:'reis',stack:[{v:'dag',id:2}]},
+  'reis':{tab:'reis'}, 'dag4':{moment:'reis',tab:'reis',stack:[{v:'dag',id:4}]}, 'dag7':{tab:'reis',stack:[{v:'dag',id:7}]}, 'dag10':{tab:'reis',stack:[{v:'dag',id:10}]}, 'dag12':{tab:'reis',stack:[{v:'dag',id:12}]}, 'dag2':{tab:'reis',stack:[{v:'dag',id:2}]},
   'stad':{tab:'reis',stack:[{v:'stad',id:'OS'}]},
   'wensen':{tab:'wensen'}, 'wens':{tab:'wensen',stack:[{v:'wens',id:'koksmes'}]}, 'wens-hi':{tab:'wensen',stack:[{v:'wens',id:'rijstlepel'}]},
   'naslag':{tab:'naslag'}, 'kaartje':{tab:'naslag',stack:[{v:'kaartje',id:'santoku'}]}, 'taxi':{stack:[{v:'taxi',id:'OS'}]}, 'kwijt':{tab:'naslag',stack:[{v:'kaartje',id:'kwijt'}]},
@@ -259,7 +259,7 @@ function vStad(S,code){
 function vWensen(S){
   const f=S.wf;
   const ids=Object.keys(W).filter(id=> f==='alle' ? true : f==='overal' ? !W[id].steden.length : W[id].steden.includes(f));
-  const cities=['OS','KY','HI','KI','MA','FU','TK'];
+  const cities=Object.keys(C).filter(c=>c!=='VL');
   return `<div class="top"><div class="eyebrow">${Object.keys(W).length} wensen</div><div class="h1">Wensen</div></div>
   <div class="chips" style="margin-top:12px"><button class="chip ${f==='alle'?'on':''}" data-go="wf:alle">Alle</button><button class="chip ${f==='overal'?'on':''}" data-go="wf:overal">Kan overal</button>
   ${cities.map(c=>`<button class="chip ${f===c?'on':''}" data-go="wf:${c}" style="--c:${C[c].color}"><i></i>${C[c].n}</button>`).join('')}</div>
@@ -457,7 +457,7 @@ const root=document.getElementById('root');
 const CAP = {
   'nu':['Nu · dag 3, middag','Wat er straks is, drie grote knoppen, je plan. Bij de koksmes-taak staan de kaartjes klaar.'],
   'avond':['Nu · dag 3, avond','Morgen: reisdag naar Kyoto met de vaste groepstijden en wat je vanavond regelt.'],
-  'reisdag':['Nu · dag 4, reisdag','Eerstvolgende groepstijd, de reis van Osaka naar Kyoto, bagage en JR-pass.'],
+  'reisdag':['Nu · dag 4, reisdag','Eerstvolgende groepstijd, de reis van Osaka naar Kyoto en de bagage.'],
   'terug':['Nu · dag 15, avond','Morgen naar huis, met de checklist voor de terugreis.'],
   'na':['Nu · na de reis','Terugblik: uitgaven, gerechten, wensen.'],
   'vertrek':['Nu · vóór vertrek','Aftellen, checklist, voorstellen en excursies die nog besloten moeten worden.'],
@@ -465,7 +465,8 @@ const CAP = {
   'reis':['Reis','Treinlijn met de JR-dagen gemarkeerd.'],
   'dag4':['Dag 4, reisdag','Transfer, vaste groepstijden, wat je de avond ervoor regelt.'],
   'dag7':['Dag 7, excursie','Nara: nog beslissen, met prijs en tot wanneer.'],
-  'dag10':['Dag 10, minshuku','Contant geld, nachttas en een spiekbrief voor de minshuku.'],
+  'dag10':['Dag 10, Kisovallei','Koffer vooruit naar Mishima, dagrugzak mee.'],
+  'dag12':['Dag 12, Fuji Five Lakes','Minshuku bij een familie, contant geld, spiekbrief.'],
   'dag2':['Dag 2, afgelopen','Plan wordt dagboek, met contant of kaart.'],
   'stad':['Stad: Osaka',''],
   'wensen':['Wensen',''],
