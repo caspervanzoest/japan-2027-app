@@ -46,7 +46,7 @@ const PRESETS = {
   'zinnen':{tab:'naslag',stack:[{v:'zinnen'}]}, 'praktisch':{tab:'naslag',stack:[{v:'praktisch'}]}, 'sync':{tab:'naslag',stack:[{v:'sync'}]},
 };
 function mkState(p={}){
-  const S = Object.assign({moment:'mid',theme:'light',offline:true,tab:'nu',stack:[],sheet:null,rv:'route',wf:'alle',lf:'alle',yin:'',dir:'y',tool:'yen',kanji:false,kin:'',toast:null,prep:JSON.parse(JSON.stringify(PREP)),terug:JSON.parse(JSON.stringify(TERUG))},p);
+  const S = Object.assign({moment:'mid',theme:'light',offline:true,tab:'nu',stack:[],sheet:null,rv:'route',wf:'alle',lf:'alle',yin:'',dir:'y',tool:'yen',kanji:false,kin:'',toast:null,keep:new Set(),prep:JSON.parse(JSON.stringify(PREP)),terug:JSON.parse(JSON.stringify(TERUG))},p);
   S.plans = buildPlans(S.moment);
   return S;
 }
@@ -157,7 +157,7 @@ function vNuPre(S){
   <div style="display:flex;gap:3px;font-size:11px;font-weight:700;color:var(--ink2)">${ch.map(c=>`<div style="flex:${c.days.length};overflow:hidden;white-space:nowrap">${C[c.c].code}</div>`).join('')}</div>
   ${syncLine(S)}
   ${sec('Voor vertrek',done+' van '+S.prep.length,'voorbereiding')}
-  <div class="card">${S.prep.map((x,i)=>({x,i})).filter(o=>!o.x.on).slice(0,4).map(({x,i})=>`<div class="prow tickable" data-go="prep:${i}"><span class="cb"></span><div class="ptext"><span>${esc(x.x)}</span><div class="s">${x.dl}</div></div></div>`).join('')}</div>
+  <div class="card">${S.prep.map((x,i)=>({x,i})).filter(o=>!o.x.on || S.keep.has(o.i)).slice(0,4).map(({x,i})=>`<div class="prow tickable ${x.on?'done':''}" data-go="prep:${i}"><span class="cb ${x.on?'on':''}">${x.on?I.check:''}</span><div class="ptext"><span>${esc(x.x)}</span><div class="s">${x.dl}</div></div></div>`).join('')}</div>
   ${sec('Voorstellen van Claude',props.length+' open')}
   <div class="card">${props.map(({n,it})=>`<div class="row click" data-go="dag:${n}">${badge(n)}<div class="grow"><div class="t">${esc(it.x)}</div><div class="s">${day(n).dt}${it.t?' · '+it.t:''}</div></div><span class="tag dash">?</span></div>`).join('')}</div>
   ${sec('Nog beslissen')}
@@ -407,6 +407,8 @@ function screenHTML(S){
 // ======================= interactie =======================
 function act(S,go){
   const [a,...r]=go.split(':'); const v=r.join(':');
+  // afgevinkte punten op Nu blijven staan (met vinkje) tot je het scherm verlaat, zodat een mistik te herstellen is
+  if (['tab','back','dag','stad','wens','kaartje','taxi','plek','spiek','zinnen','praktisch','voorbereiding','sync','rv'].includes(a)) S.keep=new Set();
   const push=o=>S.stack.push(o);
   S.toast=null;
   switch(a){
@@ -431,7 +433,7 @@ function act(S,go){
     case 'preset': S.yin=v; break;
     case 'key': if (S.kanji && S.dir==='y'){ S.kin = v==='⌫' ? S.kin.slice(0,-1) : (S.kin+v).slice(0,12); break; } S.yin = v==='⌫' ? S.yin.slice(0,-1) : (S.yin==='0'?'':S.yin)+v; if(S.yin.length>9) S.yin=S.yin.slice(0,9); break;
     case 'tick': { const [n,i]=v.split(':').map(Number); const it=S.plans[n][i]; it.s = it.s==='x'?' ':'x'; S.toast = S.offline?'Afgevinkt · gaat mee bij de volgende verbinding':'Afgevinkt'; break; }
-    case 'prep': { const x=S.prep[+v]; x.on=!x.on; break; }
+    case 'prep': { const x=S.prep[+v]; x.on=!x.on; if(x.on) S.keep.add(+v); break; }
     case 'terug': { const x=S.terug[+v]; x.on=!x.on; break; }
     case 'say': { try { const u=new SpeechSynthesisUtterance(ZIN[+v][1]); u.lang='ja-JP'; speechSynthesis.speak(u); } catch(e){} break; }
     case 'toast': S.toast=v; break;
@@ -496,6 +498,6 @@ if (gal){
     <div class="grp"><span>Verbinding</span><button class="${S.offline?'':'on'}" data-o="0">Online</button><button class="${S.offline?'on':''}" data-o="1">Offline</button></div>`; };
   const mb=document.createElement('button'); mb.className='mockbtn'; mb.textContent='mock ⚙︎'; document.body.appendChild(mb);
   mb.onclick=()=>ctrl.classList.toggle('open');
-  ctrl.onclick=e=>{ const b=e.target.closest('button'); if(!b) return; if(b.dataset.m){ S=mkState({moment:b.dataset.m,theme:S.theme,offline:S.offline}); } if(b.dataset.t) S.theme=b.dataset.t; if(b.dataset.o) S.offline=b.dataset.o==='1'; draw(); mount(ph,S,true); if(b.dataset.m) ctrl.classList.remove('open'); };
+  ctrl.onclick=e=>{ const b=e.target.closest('button'); if(!b) return; if(b.dataset.m){ S=mkState({moment:b.dataset.m,theme:S.theme,offline:S.offline}); } if(b.dataset.t){ S.theme=b.dataset.t; const tc=document.querySelector('meta[name=theme-color]'); if(tc) tc.content = S.theme==='dark'?'#0E0E11':'#F5F4F0'; } if(b.dataset.o) S.offline=b.dataset.o==='1'; draw(); mount(ph,S,true); if(b.dataset.m) ctrl.classList.remove('open'); };
   draw();
 }
