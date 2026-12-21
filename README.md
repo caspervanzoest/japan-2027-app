@@ -13,7 +13,7 @@ Deze repo bevat alleen code. De reisdata staat in een aparte privérepo. De app 
 
 **Reisdata.** De app gebruikt de contents-API van GitHub, met een fine-grained token dat alleen bij de privérepo kan. Hij leest met `cache: 'no-store'`, want GitHub laat de browser antwoorden 60 seconden bewaren en een verouderde `sha` geeft bij het schrijven een 409. Bij een 409 haalt de app de nieuwe `sha` op en probeert het opnieuw.
 
-**Assistent.** De app praat met een eigen T3 Code-server (T3 0.1.11, orchestratieprotocol 2), bereikbaar via T3 Connect. Het is de interne API van T3, die per versie kan veranderen. Daarom staat de T3-versie op de server vast.
+**Assistent.** De app praat met een eigen T3 Code-server (T3 0.1.17, orchestratieprotocol 2), bereikbaar via T3 Connect. Het is de interne API van T3, die per versie kan veranderen. Daarom staat de T3-versie op de server vast.
 
 - Koppelen: de gebruiker plakt `adres#code` of `adres#token`.
   - Een `code` is een eenmalige pairingcode. Die wisselt de app in via `POST /oauth/token` (token-exchange, `subject_token_type=urn:t3:params:oauth:token-type:environment-bootstrap`, `scope=orchestration:read orchestration:operate`) voor een bearer-token van 30 dagen.
