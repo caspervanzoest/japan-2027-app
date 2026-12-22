@@ -6,7 +6,7 @@ Deze repo bevat alleen code. De reisdata staat in een aparte privérepo. De app 
 
 ## Onderdelen
 
-- `docs/`: de PWA, gepubliceerd via GitHub Pages (branch `main`, map `/docs`). Voor nu is het de klikbare mock van het ontwerp: `index.html` haalt de gegevens op en laadt daarna `app.js` en `mock.css`. De chat met de assistent is in december 2026 vervallen; chatten gaat via de T3-app.
+- `docs/`: de PWA, gepubliceerd via GitHub Pages (branch `main`, map `/docs`). Voor nu is het de klikbare mock van het ontwerp: `index.html` haalt de gegevens op en laadt daarna `app.js` en `app.css`. De kaart gebruikt MapLibre (`vendor/`) met tegels van OpenFreeMap. De chat met de assistent is in december 2026 vervallen; chatten gaat via de T3-app.
 - `agent/`: `japan-agent`, een Rust-programma dat op de server draait.
 
 ## Hoe de PWA werkt
