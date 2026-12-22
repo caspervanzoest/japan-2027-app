@@ -715,6 +715,7 @@ function paint(white) {                                      // één effen kleu
   root.style.colorScheme = dark ? 'dark' : 'light';
   const frame = innerWidth >= 600; root.style.background = document.body.style.background = white && !frame ? '#fff' : '';
   const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = dark && !white ? '#101216' : '#ffffff';
+  document.querySelector('.topbalk')?.classList.toggle('wit', !!white);
 }
 
 // ---------- handelingen ----------

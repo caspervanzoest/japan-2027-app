@@ -29,6 +29,12 @@ h1,h2,p,ul{margin:0;padding:0}
 svg{display:block;flex:none}
 
 #app{position:relative;width:100%;height:100vh;height:100dvh;overflow:hidden;background:var(--bg)}
+/* iOS 26+ legt een eigen waas over de bovenkant van beginscherm-apps, tenzij daar een vast, dekkend element
+   over de volle breedte staat (hoger dan 10px, zonder backdrop-filter). Dan krijgt de statusbalk deze kleur.
+   Uitleg: github.com/rexdotsh/ios-pwa-top-blur. Niet weghalen of smaller maken. */
+.topbalk{position:fixed;top:0;left:0;right:0;height:calc(var(--st) + 12px);background-color:var(--bg);z-index:5;pointer-events:none}
+.topbalk.wit{background-color:#fff}
+@media (min-width:600px){.topbalk{display:none}}
 .layer{position:absolute;inset:0;padding-top:var(--st);display:flex;flex-direction:column;background:var(--bg)}
 .layer.off{visibility:hidden}
 .layer.in{animation:in .28s cubic-bezier(.2,.8,.25,1)}
