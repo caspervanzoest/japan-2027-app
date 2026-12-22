@@ -13,6 +13,10 @@ const [sy, sm, sd] = TRIP.start.split('-').map(Number);
 const dagenTot = (() => { const n = new Date(); return Math.max(0, Math.round((Date.UTC(sy, sm - 1, sd) - Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5)); })();
 // voorbeeldnummers (…0000) nooit als echt nummer tonen
 for (const x of [...Object.values(HOTEL || {}), ...Object.values(K)]) if (/0{4}$/.test(x.tel || '')) delete x.tel;
+// de reisleider: bovenaan Hulp, en het nummer op het kaartje "groep kwijt"
+const GIDS = CONTACT.find(x => x.gids);
+if (GIDS?.tel && K.kwijt) { K.kwijt.tel = GIDS.tel; K.kwijt.telnl = GIDS.n; }
+const belRij = x => row({ href: x.tel && 'tel:' + x.tel.replace(/[^\d+]/g, ''), t: esc(x.n), s: esc(x.s), end: x.tel ? `<b>${esc(x.tel)}</b>` : '' });
 const D = window.DATA.D.map(d => ({ ...d, date: new Date(sy, sm - 1, sd + d.n - 1) }));
 const LAST = D.length;
 const day = n => D[n - 1];
@@ -423,6 +427,7 @@ function vHulp() {
   const c = onTrip() && real(day(now()).c) ? day(now()).c : STEDEN.find(s => HOTEL[s]);
   const prep = checks(PREP, 'prep'), q = S.queue.length;
   return `<h1>Hulp</h1><div class="btns" style="margin-top:14px">${NOOD.map(x => `<a class="btn sos" href="tel:${x.tel}"><b>${x.tel}</b><span>${esc(x.n)}</span></a>`).join('')}</div>`
+    + (GIDS ? `<div style="margin-top:8px">${list([belRij(GIDS)])}</div>` : '')
     + sec('Laat zien') + list([
       c && HOTEL[c] ? row({ a: `toon:hotel:${c}`, t: 'Naar het hotel', s: `Voor de taxi in ${esc(C[c].n)}` }) : row({ a: 'praktisch', t: 'Naar het hotel', s: 'Adres volgt' }),
       ...Object.entries(K).map(([id, k]) => row({ a: `toon:k:${id}`, t: esc(k.t), s: ja(k.ja.replace(/\n/g, '')) }))])
@@ -437,7 +442,7 @@ function vHulp() {
 const vZinnen = () => `<h1>Zinnen</h1><p class="sub">Tik op een zin om hem groot te laten zien.</p>` + list(ZIN.map((z, i) => `<div class="pl"><button class="pb" data-a="toon:z:${i}"><span class="g"><b>${esc(z[0])}</b><small style="font-size:1.06rem;color:var(--ink);margin-top:4px">${ja(z[1])}</small><small>${esc(z[2])}</small></span></button><button class="ck acc" data-a="zeg:${i}" aria-label="Spreek uit: ${esc(z[0])}">${I.spreek}</button></div>`)) + '<p class="note">De iPhone spreekt de zin uit met zijn eigen Japanse stem.</p>';
 const vSpiek = id => `<h1>${esc(SPIEK[id].t)}</h1>${SPIEK[id].steden ? `<p class="sub">Voor ${esc(SPIEK[id].steden.map(c => C[c].n).join(', '))}</p>` : ''}<ol class="steps">${SPIEK[id].items.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
 const vPraktisch = () => `<h1>Hotels en contacten</h1>` + sec('Hotels') + list(STEDEN.map(c => row({ a: HOTEL[c] && `toon:hotel:${c}`, lead: dayBox(daysOf(c)[0]), t: esc(hotelName(c)), s: `${esc(C[c].n)} · ${hotelSub(c)}` })))
-  + sec('Contacten') + list([...NOOD.map(x => row({ href: 'tel:' + x.tel, t: esc(x.n), end: `<b>${x.tel}</b>` })), ...CONTACT.map(x => row({ href: x.tel && 'tel:' + x.tel.replace(/[^\d+]/g, ''), t: esc(x.n), s: esc(x.s), end: x.tel ? `<b>${esc(x.tel)}</b>` : '' }))])
+  + sec('Contacten') + list([...NOOD.map(x => row({ href: 'tel:' + x.tel, t: esc(x.n), end: `<b>${x.tel}</b>` })), ...CONTACT.map(belRij)])
   + sec('Telefoon kwijt of leeg') + '<p class="txt">Laat Claude voor vertrek een noodblad maken en bewaar de print bij je paspoort: hotels in het Japans, de reisleider, je verzekeraar en de ambassade.</p>'
   + (K.kwijt ? list([row({ a: 'toon:k:kwijt', lead: ic(I.toon), t: esc(K.kwijt.t), s: 'Laat zien in het Japans' })]) : '');
 function vVoorbereiding() {
@@ -626,7 +631,7 @@ const protoBody = () => `<p class="sub">Alleen in dit prototype: doe alsof het e
   <div class="btns"><button class="btn" data-a="wis">Zet alle vinkjes terug</button></div>`;
 function vToon({ k, id, i }) {
   let big = '', nl = '', small = '', lead = '', extra = '';
-  if (k === 'k') { const x = K[id]; big = x.ja; nl = x.nl; small = x.telnl; extra = x.tel ? `<span class="tel">${esc(x.tel)}</span>` : ''; }
+  if (k === 'k') { const x = K[id]; big = x.ja; nl = x.nl; small = x.telnl; extra = (x.uitleg ? `<span class="adr" lang="ja">${esc(x.uitleg)}</span>` : '') + (x.tel ? `<span class="tel">${esc(x.tel)}</span>` : ''); }
   if (k === 'z') { const z = ZIN[id]; big = z[1]; nl = z[0]; small = z[2]; }
   if (k === 'p') { const p = W[id].pl[i]; lead = 'ここへ行きたいです。'; big = p.ja || p.n; extra = p.addr ? `<span class="adr" lang="ja">${esc(p.addr)}</span>` : ''; nl = 'Ik wil hierheen.'; small = p.ja ? `${p.n}, ${city1(p)}` : `${city1(p)}. De Japanse naam is nog niet bekend.`; }
   if (k === 'hotel') { const h = HOTEL[id]; lead = 'この住所までお願いします。'; big = h.ja; extra = `<span class="adr" lang="ja">${esc(h.addr)}</span>${h.tel ? `<span class="tel">${esc(h.tel)}</span>` : ''}`; nl = 'Naar dit adres, alstublieft.'; small = `${hotelName(id)}, ${C[id].n}`; }
