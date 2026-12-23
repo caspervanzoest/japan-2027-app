@@ -1,5 +1,5 @@
 // Japan-app. Openbare code zonder reisgegevens: alles over de reis komt uit window.DATA.
-// Optioneel: window.JAPAN_KUST (vendor/japan-kust.js) en window.SYNC = {laatst, token, fout}.
+// Optioneel: window.JAPAN_KUST (vendor/japan-kust.js) en window.SYNC (sync.js), die vinkjes naar GitHub brengt.
 (() => {
 'use strict';
 const BASE = new URL('.', document.currentScript.src).href;
@@ -87,7 +87,9 @@ function yenVal(str) {
 
 // ---------- toestand ----------
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('japan.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('japan.' + k, JSON.stringify(v)); } catch { /* vol of geblokkeerd */ } } };
-const S = { moment: store.get('moment', 'pre'), theme: store.get('theme', 'system'), offline: store.get('offline', false), ticks: store.get('ticks', {}), queue: store.get('queue', []) };
+const S = { moment: store.get('moment', 'pre'), theme: store.get('theme', 'system'), offline: store.get('offline', false), ticks: store.get('ticks', {}) };
+const SYNC = window.SYNC || { queue: [], tik() {}, stuur() {}, ververs() {} };
+SYNC.magWeg = () => !S.offline;
 if (!MOMENT[S.moment]) S.moment = 'pre';
 const TABS = [['vandaag', 'Vandaag'], ['reis', 'Reis'], ['plekken', 'Plekken'], ['hulp', 'Hulp']];
 const fresh = () => ({ tab: 'vandaag', st: { vandaag: [], reis: [], plekken: [], hulp: [] }, modal: null });
@@ -101,8 +103,11 @@ const onTrip = () => now() >= 1 && now() <= LAST;
 const clock = () => M().now || (now() > LAST ? '99:99' : '00:00');
 const offline = () => S.offline || navigator.onLine === false;
 
-// Afvinken: de basis komt uit de gegevens, een tik legt er een eigen waarde overheen.
-const ticked = (key, base) => S.ticks[key] ?? !!base;
+// Afvinken: de basis komt uit de gegevens. In het echte moment (voor vertrek) gaat een tik op de checklists en wensen
+// via SYNC naar GitHub; tot die tijd geldt de wachtende tik. In een nagedaan moment blijft alles op de telefoon.
+const echt = () => S.moment === 'pre';
+const sleutel = k => echt() ? k : 'sim|' + k;
+const ticked = (key, base) => (SYNC.queue.find(q => q.k === key) || {}).on ?? S.ticks[key] ?? !!base;
 function plan(n) {
   return ((now() ? PLAN_TRIP : PLAN_REAL)[n] || []).map((p, i) => {
     const key = `${now() ? S.moment : 'pre'}|plan|${n}|${i}`;
@@ -110,9 +115,9 @@ function plan(n) {
     return { ...p, n, key, name: p.x, group: p.s === '!', prop: p.s === '?', past, done: p.s !== '!' && p.s !== '?' && ticked(key, p.s === 'x' || past) };
   });
 }
-const checks = (list, id) => list.map((x, i) => ({ ...x, name: x.x, key: `${id}|${x.x}`, done: ticked(`${id}|${x.x}`, x.on), i }));
+const checks = (list, id) => list.map((x, i) => ({ ...x, name: x.x, key: sleutel(`${id}|${x.x}`), done: ticked(sleutel(`${id}|${x.x}`), x.on), i }));
 const logs = () => now() ? LOG.filter(l => l.d < now() || (l.d === now() && l.t <= clock())) : [];
-const wishDone = id => ticked('wens|' + id, W[id].st === 'gedaan' || logs().some(l => l.w === id));
+const wishDone = id => ticked(sleutel('wens|' + id), W[id].st === 'gedaan' || logs().some(l => l.w === id));
 const tickBase = new Map();
 const cardsFor = w => Object.entries(K).filter(([, k]) => k.wens === w);
 const bring = n => {
@@ -195,7 +200,7 @@ const bringRow = (n, label) => { const b = bring(n); return b.length ? row({ lea
 const cardRows = n => [...new Set(plan(n).filter(i => i.w && !i.done && !wishDone(i.w)).map(i => i.w))].flatMap(cardsFor).map(([id, k]) => row({ a: `toon:k:${id}`, lead: ic(I.toon), t: esc(k.t), s: 'Laat zien in het Japans' }));
 const logRow = l => `<div class="row">${l.foto ? `<img class="photo" loading="lazy" alt="" src="${esc(l.foto)}">` : ''}<span class="g"><b>${esc(l.x)}</b><small>${[l.t, esc(l.p), l.pay, l.tf ? 'tax-free' : '', l.r ? `<span aria-label="${l.r} van 5">${'★'.repeat(l.r)}</span>` : ''].filter(Boolean).join(' · ')}</small></span>${l.y ? `<span class="end"><b>${Y(l.y)}</b>${E(l.y)}</span>` : ''}</div>`;
 const statusLine = () => {
-  const e = window.SYNC?.fout, q = S.queue.length;
+  const e = SYNC.fout, q = SYNC.queue.length;
   if (e) return `<button class="status bad" data-a="sync">${esc(e)}</button>`;
   if (!offline() || now() > LAST) return '';
   return `<button class="status" data-a="sync">Offline${q ? `, ${plural(q, 'vinkje wacht', 'vinkjes wachten')} op verbinding` : ', alles hieronder werkt gewoon'}</button>`;
@@ -420,12 +425,12 @@ function vWens(id) {
     + (cards.length ? sec('Laat zien') + list(cards.map(([k, v]) => row({ a: `toon:k:${k}`, lead: ic(I.toon), t: esc(v.t), s: ja(v.ja.replace(/\n/g, '')) }))) : '')
     + `<div class="btns">${wishBtn(id, done)}</div>`;
 }
-const wishBtn = (id, done) => { tickBase.set('wens|' + id, { key: 'wens|' + id, name: W[id].t, done }); return `<button class="btn ${done ? '' : 'main'}" data-a="tick:wens|${id}">${done ? 'Toch niet gedaan' : I.check + 'Gedaan'}</button>`; };
+const wishBtn = (id, done) => { const k = sleutel('wens|' + id); tickBase.set(k, { key: k, name: W[id].t, done }); return `<button class="btn ${done ? '' : 'main'}" data-a="tick:${k}">${done ? 'Toch niet gedaan' : I.check + 'Gedaan'}</button>`; };
 
 // ---------- Hulp ----------
 function vHulp() {
   const c = onTrip() && real(day(now()).c) ? day(now()).c : STEDEN.find(s => HOTEL[s]);
-  const prep = checks(PREP, 'prep'), q = S.queue.length;
+  const prep = checks(PREP, 'prep'), q = SYNC.queue.length;
   return `<h1>Hulp</h1><div class="btns" style="margin-top:14px">${NOOD.map(x => `<a class="btn sos" href="tel:${x.tel}"><b>${x.tel}</b><span>${esc(x.n)}</span></a>`).join('')}</div>`
     + (GIDS ? `<div style="margin-top:8px">${list([belRij(GIDS)])}</div>` : '')
     + sec('Laat zien') + list([
@@ -451,13 +456,14 @@ function vVoorbereiding() {
     + sec('Terugreis', '', `${t.filter(i => i.done).length} van ${t.length}`) + `<div class="list">${t.map(checkRow).join('')}</div>`;
 }
 function vSync() {
-  const o = offline(), s = window.SYNC || {};
-  return `<h1>Synchronisatie</h1><p class="sub">${o ? 'Geen verbinding. Alles wat je ziet staat op je telefoon.' : 'Verbonden'}</p>` + list([
-    row({ t: 'Laatst bijgewerkt', end: esc(s.laatst || (o ? 'eerder vandaag' : `${M().t}`)) }),
-    row({ t: 'Toegang tot GitHub', end: s.token ? `geldig tot ${esc(s.token)}` : 'einddatum onbekend' }),
-    row({ t: 'Laatste fout', end: esc(s.fout || 'geen') })])
-    + sec('Wacht op verbinding', '', S.queue.length || '') + (S.queue.length ? list(S.queue.map(q => row({ t: esc(q.x), s: q.on ? 'Afgevinkt' : 'Vinkje weggehaald' }))) : '<p class="txt sub">Niets. In dit prototype blijven je vinkjes op deze telefoon; ze gaan nog niet naar GitHub.</p>')
-    + `<div class="btns"><button class="btn" data-a="nubij" ${o ? 'disabled style="opacity:.5"' : ''}>${o ? 'Bijwerken kan als je weer verbinding hebt' : 'Nu bijwerken'}</button></div>`;
+  const o = offline(), q = SYNC.queue;
+  return `<h1>Synchronisatie</h1><p class="sub">${o ? 'Geen verbinding. Alles wat je ziet staat op je telefoon.' : SYNC.bezig ? 'Bezig met versturen' : 'Verbonden'}</p>` + list([
+    row({ t: 'Laatst bijgewerkt', end: esc(SYNC.laatst || 'nog niet') }),
+    row({ t: 'Toegang tot GitHub', end: SYNC.token ? `geldig tot ${esc(SYNC.token)}` : 'einddatum onbekend' }),
+    row({ t: 'Laatste fout', end: esc(SYNC.fout || 'geen') })])
+    + sec('Nog te versturen', '', q.length || '') + (q.length ? list(q.map(q => row({ t: esc(q.x), s: q.on ? 'Afgevinkt' : 'Vinkje weggehaald' }))) : '<p class="txt sub">Niets, je vinkjes staan op GitHub en Claude kan ze zien.</p>')
+    + (echt() ? '' : '<p class="note">Je bekijkt een nagedaan moment. Vinkjes die je daarin zet, blijven op deze telefoon.</p>')
+    + `<div class="btns"><button class="btn" data-a="nubij" ${o ? 'disabled style="opacity:.5"' : ''}>${o ? 'Bijwerken kan als je weer verbinding hebt' : 'Nu bijwerken'}</button>${window.tokenScherm ? '<button class="btn" data-a="token">Ander token</button>' : ''}</div>`;
 }
 
 // ---------- routeschets: werkt zonder verbinding ----------
@@ -628,7 +634,7 @@ function vCalc() {
 }
 const protoBody = () => `<p class="sub">Alleen in dit prototype: doe alsof het een ander moment is.</p>${list(Object.entries(MOMENT).map(([k, m]) => row({ a: `moment:${k}`, t: esc(m.label), end: S.moment === k ? `<span class="acc">${I.check}</span>` : ' ', chev: false })))}
   ${seg('thema', S.theme, [['system', 'Systeem'], ['light', 'Licht'], ['dark', 'Donker']])}${seg('net', S.offline ? 'uit' : 'aan', [['aan', 'Online'], ['uit', 'Offline']])}
-  <div class="btns"><button class="btn" data-a="wis">Zet alle vinkjes terug</button></div>`;
+  <div class="btns"><button class="btn" data-a="wis">Wis de proefvinkjes</button></div>`;
 function vToon({ k, id, i }) {
   let big = '', nl = '', small = '', lead = '', extra = '';
   if (k === 'k') { const x = K[id]; big = x.ja; nl = x.nl; small = x.telnl; extra = (x.uitleg ? `<span class="adr" lang="ja">${esc(x.uitleg)}</span>` : '') + (x.tel ? `<span class="tel">${esc(x.tel)}</span>` : ''); }
@@ -726,9 +732,26 @@ function paint(white) {                                      // één effen kleu
 // ---------- handelingen ----------
 function tick(k) {
   const it = tickBase.get(k); if (!it) return;
-  const v = !it.done; S.ticks[k] = v; popKey = v ? k : null;
-  if (offline()) { const q = S.queue.findIndex(x => x.k === k); if (q >= 0) S.queue.splice(q, 1); else S.queue.push({ k, x: it.name, on: v }); store.set('queue', S.queue); }
-  store.set('ticks', S.ticks); ver++; render(); popKey = null;
+  const v = !it.done; popKey = v ? k : null;
+  if (!naarRepo(k, v)) { S.ticks[k] = v; store.set('ticks', S.ticks); }
+  ver++; render(); popKey = null;
+}
+// Hoort deze tik in de repo? Dan gaat hij in de wachtrij van SYNC.
+function naarRepo(k, on) {
+  const [, soort, id] = /^(prep|terug|wens)\|(.+)$/.exec(k) || [];
+  if (soort === 'wens') {
+    const w = W[id]; if (!w?.file) return false;
+    if (w.st !== 'gedaan') store.set('was.' + id, w.st);
+    SYNC.tik({ k, on, soort, x: w.t, file: w.file, was: store.get('was.' + id, 'uitgezocht') }, w.st === 'gedaan'); return true;
+  }
+  const p = soort && (soort === 'prep' ? PREP : TERUG).find(p => p.x === id); if (!p) return false;
+  SYNC.tik({ k, on, soort, x: id, file: 'voorbereiding.md' }, !!p.on); return true;
+}
+// Vinkjes van voor de koppeling: die van "Voor vertrek" alsnog versturen, de rest (proefvinkjes) vergeten.
+if (PREP.length) for (const k of Object.keys(S.ticks)) if (/^(prep|terug|wens)\|/.test(k) && !(k.startsWith('wens|') && W[k.slice(5)] && !W[k.slice(5)].file)) {
+  const nk = k.replace(/\u00ad/g, ''), p = nk.startsWith('prep|') && PREP.find(p => 'prep|' + p.x === nk);
+  if (p && !!p.on !== S.ticks[k]) naarRepo(nk, S.ticks[k]);
+  delete S.ticks[k]; store.set('ticks', S.ticks);
 }
 function setMoment(m) { S.moment = m; store.set('moment', m); reset(); }
 function reset() { live.splice(0).forEach(L => L.el.remove()); active = null; visit = null; ver++; U.reis = 'dagen'; U.log = 'alles'; U.scope = { c: null, d: null }; N = fresh(); history.pushState({ n: N }, ''); render(); }
@@ -769,13 +792,14 @@ const A = {
   ref(v) { U.calc.v = v; $('#calcout').innerHTML = calcOut(); },
   toets(t) { const c = U.calc; c.v = t === '⌫' ? [...c.v].slice(0, -1).join('') : (c.v + t).replace(/^0+(?=\d)/, '').slice(0, 9); if (/^0+$/.test(c.v)) c.v = ''; $('#calcout').innerHTML = calcOut(); },
   zeg(i) { try { const u = new SpeechSynthesisUtterance(ZIN[i][1]); u.lang = 'ja-JP'; u.rate = .85; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { /* geen stem */ } },
-  nubij() { S.queue = []; store.set('queue', []); refresh(); },
+  nubij() { SYNC.ververs(true); refresh(); },
+  token() { window.tokenScherm('', true); },
   moment: setMoment,
   thema(t) { S.theme = t; store.set('theme', t); paint(); refresh(); },
   net(v) { S.offline = v === 'uit'; store.set('offline', S.offline); online(); },
-  wis() { S.ticks = {}; S.queue = []; store.set('ticks', {}); store.set('queue', []); reset(); },
+  wis() { S.ticks = {}; store.set('ticks', {}); reset(); },
 };
-function online() { if (!offline()) { S.queue = []; store.set('queue', []); if (G.state === 'fail') G.state = 'idle'; } refresh(); drawPanel(); }
+function online() { if (!offline()) { SYNC.stuur(); if (G.state === 'fail') G.state = 'idle'; } refresh(); drawPanel(); }
 addEventListener('online', online); addEventListener('offline', online);
 sys.addEventListener('change', () => { paint(); refresh(); });
 document.addEventListener('click', e => {
@@ -798,4 +822,6 @@ function drawPanel() { panel.innerHTML = protoBody(); }
 paint();
 if (history.state?.n) N = history.state.n; else history.replaceState({ n: N }, '');
 drawPanel(); render();
+SYNC.veranderd = () => { refresh(); drawPanel(); };
+SYNC.stuur();
 })();

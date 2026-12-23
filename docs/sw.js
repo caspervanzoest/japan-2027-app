@@ -1,8 +1,8 @@
 // Service worker: app shell offline (stale-while-revalidate) and Web Push.
 // GitHub Pages sends max-age=600; without cache:'no-cache'/'reload' the SW would re-store a stale copy
 // from the HTTP cache and an update would take a few opens to arrive.
-const CACHE = 'jp-shell-v13';
-const SHELL = ['./', 'index.html', 'app.js', 'app.css', 'vendor/japan-kust.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
+const CACHE = 'jp-shell-v14';
+const SHELL = ['./', 'index.html', 'app.js', 'sync.js', 'app.css', 'vendor/japan-kust.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))));

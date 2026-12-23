@@ -11,7 +11,7 @@ Deze repo bevat alleen code. De reisdata staat in een aparte privérepo. De app 
 
 ## Hoe de PWA werkt
 
-**Reisdata.** De mock haalt `design/mockup/data.json` uit de privérepo en bewaart een kopie in `localStorage` voor offline gebruik. Zonder token of kopie vraagt de app om een token. De app gebruikt de contents-API van GitHub, met een fine-grained token dat alleen bij de privérepo kan. Hij leest met `cache: 'no-store'`, want GitHub laat de browser antwoorden 60 seconden bewaren en een verouderde `sha` geeft bij het schrijven een 409. Bij een 409 haalt de app de nieuwe `sha` op en probeert het opnieuw.
+**Reisdata.** `docs/sync.js` leest de gegevens via de contents-API van GitHub, met een fine-grained token dat alleen bij de privérepo kan, en bewaart een kopie in `localStorage` voor offline. Een vinkje gaat in een wachtrij en na 2,5 seconde (tijd om een mistik terug te draaien) als één gewijzigde regel naar de repo. Bij een 409 leest de app opnieuw en past hij dezelfde wijziging toe. Zonder bereik blijft de wachtrij staan. Vinkjes in een nagedaan moment blijven op de telefoon.
 
 **T3-API (uit de vroegere chat, ter naslag).** De chat praatte met een eigen T3 Code-server (T3 0.1.17, orchestratieprotocol 2), bereikbaar via T3 Connect. Het is de interne API van T3, die per versie kan veranderen. Daarom staat de T3-versie op de server vast.
 

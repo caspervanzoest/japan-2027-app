@@ -26,10 +26,11 @@
 <div class="topbalk"></div>
 <div id="app"></div>
 <script src="vendor/japan-kust.js"></script>
+<script src="sync.js"></script>
 <script>
 // Deze pagina staat openbaar op GitHub Pages en bevat geen reisdata. De gegevens komen uit de
-// privérepo, opgehaald met het GitHub-token dat in deze beginscherm-app bewaard staat.
-const REPO = 'caspervanzoest/japan-2027', DATA_PATH = 'design/mockup/data.json';
+// privérepo, opgehaald door sync.js met het GitHub-token dat in deze beginscherm-app bewaard staat.
+const REPO = 'caspervanzoest/japan-2027';
 const LS = { get: k => localStorage.getItem('jp.' + k), set: (k, v) => localStorage.setItem('jp.' + k, v) };
 if ('serviceWorker' in navigator) {
   // Een nieuwe versie neemt het over: één keer herladen, niet bij de allereerste installatie.
@@ -39,34 +40,18 @@ if ('serviceWorker' in navigator) {
 }
 navigator.storage?.persist?.().catch(() => {});
 
-async function fetchData() {
-  const tok = LS.get('ghtok'); if (!tok) return { error: null };
-  try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${DATA_PATH}?ref=main`, { cache: 'no-store',
-      headers: { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github.raw+json', 'X-GitHub-Api-Version': '2022-11-28' } });
-    if (r.status === 401) return { error: 'Het GitHub-token is verlopen of ingetrokken.' };
-    if (!r.ok) return { error: 'GitHub gaf ' + r.status + '.' };
-    const data = await r.json(); LS.set('mockdata', JSON.stringify(data));
-    LS.set('laatst', new Date().toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
-    const exp = Date.parse((r.headers.get('github-authentication-token-expiration') || '').replace(' UTC', 'Z').replace(' ', 'T'));
-    if (exp) LS.set('tokenTot', new Date(exp).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' }));
-    return { data };
-  } catch { return { error: null }; } // offline: val terug op de bewaarde kopie
-}
-function gate(msg) {
+window.tokenScherm = gate;
+function gate(msg, terug) {
   document.getElementById('app').innerHTML = `<div class="gate"><h1>Japan</h1>
-    <p>De reisgegevens staan in de privérepo. Plak een fine-grained GitHub-token met leesrecht op <b>${REPO}</b>.</p>
+    <p>De reisgegevens staan in de privérepo. Plak een fine-grained GitHub-token voor <b>${REPO}</b>, met lees- en schrijfrecht op Contents.</p>
     ${msg ? `<p class="err">${msg}</p>` : ''}
-    <input id="tok" type="password" placeholder="github_pat_…" autocomplete="off"><button id="save">Opslaan</button></div>`;
+    <input id="tok" type="password" placeholder="github_pat_…" autocomplete="off"><button id="save">Opslaan</button>${terug ? '<button id="terug" style="background:none;color:inherit">Terug</button>' : ''}</div>`;
+  if (terug) document.getElementById('terug').onclick = () => location.reload();
   document.getElementById('save').onclick = () => { const v = document.getElementById('tok').value.trim(); if (v) { LS.set('ghtok', v); location.reload(); } };
 }
 (async () => {
-  const res = await fetchData();
-  let data = res.data;
-  if (!data) { const c = LS.get('mockdata'); if (c) data = JSON.parse(c); }
-  if (!data) return gate(res.error);
-  window.DATA = data;
-  window.SYNC = { laatst: LS.get('laatst'), token: LS.get('tokenTot'), fout: res.error || null };
+  await SYNC.start();                                        // vult window.DATA; offline met de bewaarde kopie
+  if (!window.DATA) return gate(SYNC.fout);
   const s = document.createElement('script'); s.src = 'app.js'; document.body.appendChild(s);
 })();
 </script>
