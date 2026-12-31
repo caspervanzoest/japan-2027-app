@@ -354,6 +354,7 @@ function vStad(c) {
 // ---------- Plekken: kaart en wensen ----------
 const city1 = p => p.plaats && p.plaats !== C[p.c].n ? `${p.plaats}, bij ${C[p.c].n}` : C[p.c].n;
 function openLine(p) {                                       // [tekst, kleur] voor vandaag, of de vaste tijden
+  if (p.moment) return [p.moment, ''];                       // iets eenmaligs, zoals een optocht: geen openingstijden
   const n = now(), known = p.dicht !== undefined;
   if (onTrip() && day(n).c === p.c) {
     if (known && closedOn(p.dicht, day(n).date)) return ['Vandaag dicht', 'bad'];
@@ -363,6 +364,7 @@ function openLine(p) {                                       // [tekst, kleur] v
   return p.open ? [`Open ${p.open.replace('–', ' tot ')}`, ''] : ['Openingstijden onbekend', ''];
 }
 function closedLine(p) {
+  if (p.moment) return '';
   if (p.dicht === undefined) return 'Sluitingsdagen onbekend';
   const bad = daysOf(p.c).filter(d => closedOn(p.dicht, d.date));
   return bad.length ? `Dicht op ${bad.map(d => d.dt).join(' en ')}` : `Geen sluitingsdag terwijl je in ${C[p.c].n} bent`;
@@ -607,7 +609,7 @@ function pinCard(ids) {
 function placeSheet(w, i) {
   const p = pin(`wens:${w}:${i}`), [t, cls] = openLine(p);
   return sheet(`<h2>${esc(p.n)}</h2>`, `<p class="sub" style="margin:0">${p.ja ? ja(p.ja) + '<br>' : ''}${esc(p.addr || city1(p))}</p>
-  <p class="txt"><b class="${cls}">${t}</b><br>${closedLine(p)}${p.contant ? '<br>Alleen contant' : ''}${p.tel ? `<br>${esc(p.tel)}` : ''}</p>
+  <p class="txt"><b class="${cls}">${esc(t)}</b>${closedLine(p) && '<br>' + closedLine(p)}${p.contant ? '<br>Alleen contant' : ''}${p.tel ? `<br>${esc(p.tel)}` : ''}</p>
   ${clash(W[w], p) ? `<p class="txt bad">Let op: je bent er op ${day(W[w].dag).dt}, en dan is het dicht.</p>` : ''}${p.warn ? `<p class="txt warn">${esc(p.warn)}</p>` : ''}
   <div class="btns" style="margin-bottom:8px"><button class="btn main" data-a="toon:p:${w}:${i}">${I.toon}Toon in het Japans</button></div>
   ${list([p.ll ? row({ a: `kaartpin:${p.id}`, t: 'Bekijk op de kaart', s: p.approx ? 'Plek bij benadering' : '' }) : '', row({ href: appleUrl(p), t: 'Open in Kaarten' }), row({ href: googleUrl(p), t: 'Open in Google Maps' })])}`);
