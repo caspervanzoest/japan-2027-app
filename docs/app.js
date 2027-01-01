@@ -632,7 +632,7 @@ function vCalc() {
   const k = (d, j) => `<button data-a="toets:${d}">${d}${y && j ? `<small lang="ja">${j}</small>` : ''}</button>`, u = (j, n) => `<button class="k" data-a="toets:${j}" ${y ? '' : 'disabled'}><span lang="ja">${j}</span><small>${n}</small></button>`;
   return sheet(top, `<div class="sec" style="margin:12px 0 -8px"><span>${y ? 'Yen naar euro' : 'Euro naar yen'}</span><button data-a="draai">${y ? 'Euro naar yen' : 'Yen naar euro'}</button></div><div class="calc" id="calcout" aria-live="polite">${calcOut()}</div>
   <div class="keys">${k(1, '一')}${k(2, '二')}${k(3, '三')}${u('万', '10.000')}${k(4, '四')}${k(5, '五')}${k(6, '六')}${u('千', '1.000')}${k(7, '七')}${k(8, '八')}${k(9, '九')}${u('百', '100')}${k('000')}${k(0, '〇')}<button data-a="toets:⌫" aria-label="Wis laatste" style="display:grid;place-items:center">${svg('<path d="M9 5.500h11v13H9L3.500 12z"/><path d="M12 9.500l5 5M17 9.500l-5 5"/>', 26)}</button>${u('十', '10')}</div>
-  <p class="note">Koers ¥${RATE} per euro${onTrip() ? `, van ${esc(TRIP.koersDatum)}.` : '. Laat Claude de tax-free-regels voor vertrek nakijken.'}</p>`);
+  <p class="note">Koers ¥${RATE} per euro${onTrip() ? `, van ${esc(TRIP.koersDatum)}.` : '. Btw betaal je in de winkel en vraag je bij vertrek terug.'}</p>`);
 }
 const protoBody = () => `<p class="sub">Alleen in dit prototype: doe alsof het een ander moment is.</p>${list(Object.entries(MOMENT).map(([k, m]) => row({ a: `moment:${k}`, t: esc(m.label), end: S.moment === k ? `<span class="acc">${I.check}</span>` : ' ', chev: false })))}
   ${seg('thema', S.theme, [['system', 'Systeem'], ['light', 'Licht'], ['dark', 'Donker']])}${seg('net', S.offline ? 'uit' : 'aan', [['aan', 'Online'], ['uit', 'Offline']])}
