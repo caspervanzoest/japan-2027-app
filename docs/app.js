@@ -3,31 +3,27 @@
 (() => {
 'use strict';
 const BASE = new URL('.', document.currentScript.src).href;
-const { TRIP, RATE, C, X = {}, JR, TAXFREE, SCHOEN, KLEDING, MIJN, HOTEL = {}, PLAN_REAL = {}, PLAN_TRIP = {}, LOG = [],
-  W = {}, K = {}, ZIN = [], SPIEK = {}, PREP = [], TERUG = [], MOMENT, KAART = [], CONTACT = [] } = window.DATA;
-const NOOD = window.DATA.NOOD || [{ n: 'Politie', tel: '110' }, { n: 'Ambulance en brandweer', tel: '119' }];
+const DATA = window.DATA;                                    // sync.js ververst de inhoud van deze objecten op hun plek
+const { RATE, KOERS, C, D, X, PLAN, LOG, TAXFREE, SCHOEN, KLEDING, HOTEL, W, K, ZIN, SPIEK, PREP, TERUG, KAART = [], CONTACT, VOORBEELD: VB } = DATA;
+const NOOD = [{ n: 'Politie', tel: '110' }, { n: 'Ambulance en brandweer', tel: '119' }];
 
 // ---------- dagen ----------
-const [sy, sm, sd] = TRIP.start.split('-').map(Number);
-// echte aftelling zolang de reis niet begonnen is
-const dagenTot = (() => { const n = new Date(); return Math.max(0, Math.round((Date.UTC(sy, sm - 1, sd) - Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5)); })();
-// voorbeeldnummers (…0000) nooit als echt nummer tonen
-for (const x of [...Object.values(HOTEL || {}), ...Object.values(K)]) if (/0{4}$/.test(x.tel || '')) delete x.tel;
-// de reisleider: bovenaan Hulp, en het nummer op het kaartje "groep kwijt"
-const GIDS = CONTACT.find(x => x.gids);
-if (GIDS?.tel && K.kwijt) { K.kwijt.tel = GIDS.tel; K.kwijt.telnl = GIDS.n; }
+const dagenTot = () => Math.max(0, dagenTussen(new Date(), D[0].date));
+const dagenTussen = (a, b) => Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 864e5);
+const gids = () => CONTACT.find(x => x.gids);                // de reisleider, bovenaan Hulp
 const belRij = x => row({ href: x.tel && 'tel:' + x.tel.replace(/[^\d+]/g, ''), t: esc(x.n), s: esc(x.s), end: x.tel ? `<b>${esc(x.tel)}</b>` : '' });
-const D = window.DATA.D.map(d => ({ ...d, date: new Date(sy, sm - 1, sd + d.n - 1) }));
 const LAST = D.length;
 const day = n => D[n - 1];
 const WD = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
+const periode = () => { const a = D[0].date, b = D[D.length - 1].date, m = d => d.toLocaleDateString('nl-NL', { month: 'long' }); return `${a.getDate()}${m(a) === m(b) ? '' : ' ' + m(a)} – ${b.getDate()} ${m(b)} ${b.getFullYear()}`; };
 const real = c => !!(C[c] && C[c].ll);                       // een stad, geen vluchtdag
 const STEDEN = [...new Set(D.map(d => d.c))].filter(real);   // op reisvolgorde
 const daysOf = c => D.filter(d => d.c === c);
 const longDate = d => { const s = d.date.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' }); return s[0].toUpperCase() + s.slice(1); };
 const span = c => { const a = daysOf(c), l = a[a.length - 1]; return a.length > 1 ? `${a[0].dt} t/m ${l.dt}` : a[0].dt; };
 const nights = c => { const n = daysOf(c).length; return n + (n === 1 ? ' nacht' : ' nachten'); };
-const jrDay = n => JR && n >= JR[0] && n <= JR[1] ? n - JR[0] + 1 : 0;
+const jrDay = n => DATA.JR && n >= DATA.JR[0] && n <= DATA.JR[1] ? n - DATA.JR[0] + 1 : 0;
+const jrLen = () => DATA.JR[1] - DATA.JR[0] + 1;
 const X_ = n => X[n] || {};
 
 // ---------- hulpjes ----------
@@ -87,36 +83,43 @@ function yenVal(str) {
 
 // ---------- toestand ----------
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('japan.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('japan.' + k, JSON.stringify(v)); } catch { /* vol of geblokkeerd */ } } };
-const S = { moment: store.get('moment', 'pre'), theme: store.get('theme', 'system'), offline: store.get('offline', false), ticks: store.get('ticks', {}) };
+const S = { moment: store.get('moment', 'nu'), theme: store.get('theme', 'system'), offline: store.get('offline', false), ticks: store.get('ticks', {}) };
 const SYNC = window.SYNC || { queue: [], tik() {}, stuur() {}, ververs() {} };
 SYNC.magWeg = () => !S.offline;
-if (!MOMENT[S.moment]) S.moment = 'pre';
+if (!VB.MOMENT[S.moment]) S.moment = 'nu';                    // 'nu' is echt; de rest zijn voorbeelden
 const TABS = [['vandaag', 'Vandaag'], ['reis', 'Reis'], ['plekken', 'Plekken'], ['hulp', 'Hulp']];
 const fresh = () => ({ tab: 'vandaag', st: { vandaag: [], reis: [], plekken: [], hulp: [] }, modal: null });
 let N = fresh();                                             // waar je bent; staat ook in de browsergeschiedenis
 const U = { reis: 'dagen', plek: 'kaart', scope: { c: null, d: null }, log: 'alles', calc: { tool: 'geld', dir: 'y', v: '' } };
 let ver = 0, visit = null, popKey = null;
 
-const M = () => MOMENT[S.moment];
+// Het echte moment volgt de klok van de telefoon. Die staat vanzelf op de tijd van de plek waar je bent, ook onderweg.
+const hhmm = (d, tz) => d.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', ...(tz ? { timeZone: tz } : {}) });
+function echtMoment() {
+  const t = new Date(), d = Math.min(D.length + 1, Math.max(0, dagenTussen(D[0].date, t) + 1)), thuis = hhmm(t, 'Europe/Amsterdam');
+  return { d, now: hhmm(t), home: thuis === hhmm(t) ? '' : thuis, label: 'Nu' };
+}
+const echt = () => S.moment === 'nu';
+const M = () => echt() ? echtMoment() : VB.MOMENT[S.moment];
 const now = () => M().d;                                     // dagnummer; 0 = ervoor, LAST+1 = erna
 const onTrip = () => now() >= 1 && now() <= LAST;
-const clock = () => M().now || (now() > LAST ? '99:99' : '00:00');
+const clock = () => !onTrip() ? (now() > LAST ? '99:99' : '00:00') : M().now;
+const hotels = () => echt() ? HOTEL : VB.HOTEL;
 const offline = () => S.offline || navigator.onLine === false;
 
-// Afvinken: de basis komt uit de gegevens. In het echte moment (voor vertrek) gaat een tik op de checklists en wensen
-// via SYNC naar GitHub; tot die tijd geldt de wachtende tik. In een nagedaan moment blijft alles op de telefoon.
-const echt = () => S.moment === 'pre';
+// Afvinken: de basis komt uit de bestanden. In het echte moment gaat een tik via SYNC naar GitHub; tot die tijd geldt de
+// wachtende tik. In een voorbeeld blijft alles op de telefoon.
 const sleutel = k => echt() ? k : 'sim|' + k;
 const ticked = (key, base) => (SYNC.queue.find(q => q.k === key) || {}).on ?? S.ticks[key] ?? !!base;
 function plan(n) {
-  return ((now() ? PLAN_TRIP : PLAN_REAL)[n] || []).map((p, i) => {
-    const key = `${now() ? S.moment : 'pre'}|plan|${n}|${i}`;
-    const past = n < now() || (n === now() && p.t && p.t < clock());
-    return { ...p, n, key, name: p.x, group: p.s === '!', prop: p.s === '?', past, done: p.s !== '!' && p.s !== '?' && ticked(key, p.s === 'x' || past) };
+  return ((echt() ? PLAN : VB.PLAN)[n] || []).map((p, i) => {
+    const key = echt() ? `plan|${D[n - 1].iso}|${p.regel}` : `${S.moment}|plan|${n}|${i}`;
+    const past = n < now() || (n === now() && !!p.t && p.t < clock());
+    return { ...p, n, key, name: p.x, group: p.s === '!', prop: p.s === '?', past, done: p.s !== '!' && p.s !== '?' && ticked(key, p.s === 'x' || (past && !echt())) };
   });
 }
 const checks = (list, id) => list.map((x, i) => ({ ...x, name: x.x, key: sleutel(`${id}|${x.x}`), done: ticked(sleutel(`${id}|${x.x}`), x.on), i }));
-const logs = () => now() ? LOG.filter(l => l.d < now() || (l.d === now() && l.t <= clock())) : [];
+const logs = () => echt() ? LOG : VB.LOG.filter(l => l.d < now() || (l.d === now() && l.t <= clock()));
 const wishDone = id => ticked(sleutel('wens|' + id), W[id].st === 'gedaan' || logs().some(l => l.w === id));
 const tickBase = new Map();
 const cardsFor = w => Object.entries(K).filter(([, k]) => k.wens === w);
@@ -170,6 +173,7 @@ function planSub(it, linked) {
   if (it.prop) o.push('Voorstel van Claude');
   if (it.b) o.push(`Boeking <span class="code">${esc(it.b)}</span>`);
   if (it.cash) o.push('Alleen contant');
+  if (it.nt) o.push(esc(cap(it.nt)));
   if (linked) o.push(`<span class="${it.hero ? '' : 'acc'}">${esc(W[it.w].t)}</span>`);
   return o.length ? `<small>${o.join(' · ')}</small>` : '';
 }
@@ -189,25 +193,28 @@ function hero(it, when) {
 const inTime = t => { const m = mins(t) - mins(clock()); return m < 1 ? 'Nu' : m < 90 ? `Straks, over ${plural(m, 'minuut', 'minuten')}` : `Straks, over ${Math.floor(m / 60)} uur${m % 60 ? ' en ' + m % 60 + ' min' : ''}`; };
 const travel = n => {
   const t = X_(n).transfer; if (!t) return '';
-  const r = [['Vertrek', t.vertrek], ['Vervoer', t.met], ['Bagage', t.bagage], ['JR-pas', jrDay(n) && `dag ${jrDay(n)} van ${JR[1] - JR[0] + 1}`]].filter(x => x[1]);
+  const r = [['Vertrek', t.vertrek], ['Vervoer', t.met], ['Bagage', t.bagage], ['JR-pas', jrDay(n) && `dag ${jrDay(n)} van ${jrLen()}`]].filter(x => x[1]);
   return `${sec(`${esc(t.van)} → ${esc(t.naar)}`)}<dl class="kv">${r.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`;
 };
 const hotelName = c => cap(daysOf(c)[0].hotel || 'Hotel');
-const hotelSub = c => HOTEL[c] ? `${ja(HOTEL[c].ja)}${HOTEL[c].tel ? ` · <span style="white-space:nowrap">${esc(HOTEL[c].tel)}</span>` : ''}` : 'Adres volgt';
-const hotelBtn = c => HOTEL[c] ? `<button class="btn" data-a="toon:hotel:${c}">${I.hotel}Naar het hotel</button>` : '';
+const hotelSub = c => hotels()[c] ? `${ja(hotels()[c].ja)}${hotels()[c].tel ? ` · <span style="white-space:nowrap">${esc(hotels()[c].tel)}</span>` : ''}` : 'Adres volgt';
+const hotelBtn = c => hotels()[c] ? `<button class="btn" data-a="toon:hotel:${c}">${I.hotel}Naar het hotel</button>` : '';
 const mapBtn = (n, label) => `<button class="btn" data-a="kaart:${day(n).c}:${n}">${I.kaart}${label}</button>`;
 const bringRow = (n, label) => { const b = bring(n); return b.length ? row({ lead: ic(I.tas), t: label, s: esc(b.join(' · ')) }) : ''; };
 const cardRows = n => [...new Set(plan(n).filter(i => i.w && !i.done && !wishDone(i.w)).map(i => i.w))].flatMap(cardsFor).map(([id, k]) => row({ a: `toon:k:${id}`, lead: ic(I.toon), t: esc(k.t), s: 'Laat zien in het Japans' }));
 const logRow = l => `<div class="row">${l.foto ? `<img class="photo" loading="lazy" alt="" src="${esc(l.foto)}">` : ''}<span class="g"><b>${esc(l.x)}</b><small>${[l.t, esc(l.p), l.pay, l.tf ? 'tax-free' : '', l.r ? `<span aria-label="${l.r} van 5">${'★'.repeat(l.r)}</span>` : ''].filter(Boolean).join(' · ')}</small></span>${l.y ? `<span class="end"><b>${Y(l.y)}</b>${E(l.y)}</span>` : ''}</div>`;
-const statusLine = () => {
+const statusLine = () => voorbeeldLijn() + syncLijn();
+const syncLijn = () => {
   const e = SYNC.fout, q = SYNC.queue.length;
   if (e) return `<button class="status bad" data-a="sync">${esc(e)}</button>`;
   if (!offline() || now() > LAST) return '';
   return `<button class="status" data-a="sync">Offline${q ? `, ${plural(q, 'vinkje wacht', 'vinkjes wachten')} op verbinding` : ', alles hieronder werkt gewoon'}</button>`;
 };
-const protoLink = () => `<button class="proto" data-a="proto">Prototype: ${esc(M().label.toLowerCase())}</button>`;
+const voorbeeldLijn = () => echt() ? '' : `<button class="status" data-a="moment:nu">Voorbeeld: ${esc(M().label.toLowerCase())}. Tik om terug te gaan naar nu.</button>`;
 
 // ---------- Vandaag ----------
+// Het programma met de groep, als het meer zegt dan de titel van de dag
+const groepLijst = n => { const p = day(n).prog.filter(i => !/^optionele excursie/i.test(i)); return p.length > 1 ? sec('Met de groep') + `<ul class="dots">${p.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''; };
 function vVandaag() {
   if (!now()) return vPre();
   if (now() > LAST) return vNa();
@@ -216,7 +223,7 @@ function vVandaag() {
     const p = plan(n), h = evening ? null : p.find(i => i.t && i.t >= clock() && !i.prop && !i.done);
     visit = { hero: h && h.key, hide: new Set(p.filter(i => i.done || (i.group && i.past)).map(i => i.key)), open: false };
   }
-  const head = title => `<p class="over">Dag ${n}, ${d.dt} · thuis is het ${M().home}</p><h1>${title}</h1>${statusLine()}`;
+  const head = title => `<p class="over">Dag ${n}, ${d.dt} ${M().home ? ` · thuis is het ${M().home}` : ''}</p><h1>${title}</h1>${statusLine()}`;
   return evening ? vAvond(n, head) : vDagdeel(n, d, t, head);
 }
 function vDagdeel(n, d, t, head) {
@@ -227,12 +234,12 @@ function vDagdeel(n, d, t, head) {
     + (h ? hero(h, inTime(h.t)) : '')
     + planList(rest)
     + (hidden.length ? `<button class="row" data-a="toggledone"><span class="g sub" style="margin:0">${plural(hidden.length, 'ding', 'dingen')} gedaan</span><span class="end acc">${visit.open ? 'Verberg' : 'Toon'}</span></button>${visit.open ? planList(hidden) : ''}` : '')
-    + (!p.length ? '<p class="txt sub">Er staat nog niets op het plan. Vraag Claude om een voorstel.</p>' : '')
+    + (!p.length && d.vrij ? '<p class="txt sub">Er staat nog niets op het plan. Vraag Claude om een voorstel.</p>' : '')
+    + groepLijst(n)
     + (t ? travel(n) : '')
     + (kit.length ? sec('Bij de hand') + list(kit) : '')
     + (real(d.c) ? `<div class="btns">${hotelBtn(d.c)}${mapBtn(n, 'Op de kaart')}</div>` : '')
-    + (tm ? sec('Morgen') + list([row({ a: `dag:${tm.n}`, lead: dayBox(tm), t: esc(tm.x), s: first ? `${first.t} ${esc(first.x)}` : '' })]) : '')
-    + protoLink();
+    + (tm ? sec('Morgen') + list([row({ a: `dag:${tm.n}`, lead: dayBox(tm), t: esc(tm.x), s: first ? `${first.t} ${esc(first.x)}` : '' })]) : '');
 }
 function vAvond(n, head) {
   const m = n + 1, d = day(m), t = X_(m).transfer, p = plan(m), h = p.find(i => i.t && !i.prop);
@@ -241,35 +248,34 @@ function vAvond(n, head) {
   return head(t ? `Morgen naar ${esc(t.naar)}` : `Morgen ${esc(d.x[0].toLowerCase() + d.x.slice(1))}`)
     + (h ? hero(h, `Morgenvroeg, ${d.dt}`).replace('Morgenvroeg', h.t < '11:00' ? 'Morgenvroeg' : 'Morgen') : '')
     + planList(p.filter(i => i !== h))
+    + groepLijst(m)
     + (terug.length ? sec('Voor de terugreis', '', `${terug.filter(i => i.done).length} van ${terug.length}`) + `<div class="list">${terug.map(checkRow).join('')}</div>` : '')
     + (todo.length || bring(m).length ? sec(todo.length ? 'Vanavond regelen' : 'Voor morgen') + (todo.length ? `<ul class="dots">${todo.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '') + list([bringRow(m, 'Neem morgen mee')]) : '')
     + (t ? travel(m) : '')
     + (hotelBtn(day(n).c) ? `<div class="btns">${hotelBtn(day(n).c)}</div>` : '')
-    + sec('Vandaag') + planList(open) + list([row({ a: `dag:${n}`, t: 'Wat je vandaag deed', s: [`${done} van ${today.filter(i => !i.group && !i.prop).length} gedaan`, spent ? `${Y(spent)} uitgegeven` : ''].filter(Boolean).join(' · ') })])
-    + protoLink();
+    + sec('Vandaag') + planList(open) + list([row({ a: `dag:${n}`, t: 'Wat je vandaag deed', s: [today.some(i => !i.group && !i.prop) ? `${done} van ${today.filter(i => !i.group && !i.prop).length} gedaan` : '', spent ? `${Y(spent)} uitgegeven` : ''].filter(Boolean).join(' · ') })]);
 }
 function vPre() {
   const all = checks(PREP, 'prep');
   if (!visit) visit = { show: all.filter(i => !i.done).sort((a, b) => deadline(a.dl) - deadline(b.dl)).slice(0, 4).map(i => i.key) };
   const done = all.filter(i => i.done).length;
-  const props = Object.keys(PLAN_REAL).flatMap(n => plan(+n).filter(i => i.prop).map(i => [+n, row({ a: `dag:${n}`, lead: dayBox(day(n)), t: esc(i.x), s: 'Voorstel van Claude' })]));
+  const props = Object.keys(PLAN).flatMap(n => plan(+n).filter(i => i.prop).map(i => [+n, row({ a: `dag:${n}`, lead: dayBox(day(n)), t: esc(i.x), s: 'Voorstel van Claude' })]));
   const exc = Object.keys(X).filter(n => X[n].excursie && (X[n].excursie.keuze || 'open') === 'open').map(n => [+n, row({ a: `dag:${n}`, lead: dayBox(day(n)), t: `Excursie naar ${esc(X[n].excursie.naam)}`, s: 'Ga je mee?' })]);
   const dec = [...props, ...exc].sort((a, b) => a[0] - b[0]);
-  return `<h1>Nog ${dagenTot} ${dagenTot === 1 ? 'dag' : 'dagen'}</h1><p class="sub">Je vertrekt ${longDate(day(1)).toLowerCase()}</p>${statusLine()}
+  return `<h1>Nog ${dagenTot()} ${dagenTot() === 1 ? 'dag' : 'dagen'}</h1><p class="sub">Je vertrekt ${longDate(day(1)).toLowerCase()}</p>${statusLine()}
   <button class="sketch" data-a="tab:plekken" aria-label="Bekijk de route op de kaart">${sketch(375, 176)}</button>`
     + sec('Eerst regelen', 'voorbereiding', `Alles, ${done} van ${all.length}`)
     + `<div class="list">${all.filter(i => visit.show.includes(i.key)).sort((a, b) => deadline(a.dl) - deadline(b.dl)).map(checkRow).join('') || '<p class="txt sub">Alles is geregeld.</p>'}</div>`
-    + (dec.length ? sec('Nog beslissen') + '<p class="sub" style="font-size:.88rem">Bespreek het met Claude, dan past hij het plan aan.</p>' + list(dec.map(x => x[1])) : '')
-    + protoLink();
+    + (dec.length ? sec('Nog beslissen') + '<p class="sub" style="font-size:.88rem">Bespreek het met Claude, dan past hij het plan aan.</p>' + list(dec.map(x => x[1])) : '');
 }
 function vNa() {
   const L = logs(), ids = Object.keys(W), wd = ids.filter(wishDone), best = L.filter(l => l.r === 5), eat = L.filter(l => l.k === 'eten');
-  return `<h1>Weer thuis</h1><p class="sub">${LAST} dagen, ${STEDEN.length} steden, ${plural(eat.length, 'gerecht', 'gerechten')}</p><div class="sketch">${sketch(375, 176)}</div>`
+  return `<h1>Weer thuis</h1><p class="sub">${LAST} dagen, ${STEDEN.length} steden, ${plural(eat.length, 'gerecht', 'gerechten')}</p>${voorbeeldLijn()}<div class="sketch">${sketch(375, 176)}</div>`
     + (best.length ? sec('Het beste') + list(best.map(logRow)) : '')
     + sec('Terugkijken') + list([
       row({ a: 'uitgaven', t: 'Uitgegeven', end: `<b>${Y(sum(L, l => l.y))}</b>${E(sum(L, l => l.y))}` }),
       row({ a: 'logboek', t: 'Logboek per dag', end: plural(L.length, 'moment', 'momenten') }),
-      row({ a: 'wensen', t: 'Wensen', end: `${wd.length} van ${ids.length} gedaan` })]) + protoLink();
+      row({ a: 'wensen', t: 'Wensen', end: `${wd.length} van ${ids.length} gedaan` })]);
 }
 
 // ---------- Reis ----------
@@ -287,7 +293,7 @@ function daySub(d) {
 const dayRow = d => row({ a: `dag:${d.n}`, lead: dayBox(d), t: esc(d.x), s: daySub(d), end: jrDay(d.n) ? 'JR-pas' : '', cls: d.n === now() ? 'now' : d.n < now() ? 'past' : '' });
 function vReis() {
   if (U.reis === 'logboek') return vLogboek();
-  let out = `<p class="sub" style="margin-top:14px">${esc(TRIP.periode)}</p>`, cur = null, open = false;
+  let out = `<p class="sub" style="margin-top:14px">${esc(periode())}</p>`, cur = null, open = false;
   D.forEach(d => {
     if (d.c !== cur || !real(d.c)) {
       if (open) out += '</div>';
@@ -320,15 +326,16 @@ const notesFor = c => Object.entries(SPIEK).filter(([, s]) => (s.steden || []).i
 function vDag(n) {
   const d = day(n), x = X_(n), e = x.excursie, p = plan(n), l = logs().filter(i => i.d === n), spent = sum(l, i => i.y), kit = [n >= now() ? bringRow(n, 'Neem mee') : '', ...cardRows(n)].filter(Boolean), notes = notesFor(d.c);
   const keuze = e && { mee: 'Je gaat mee', niet: 'Je gaat niet mee' }[e.keuze];
-  return `<p class="over">Dag ${n} van ${LAST}${n === now() ? ', vandaag' : ''}</p><h1>${longDate(d)}</h1><p class="sub">${esc(d.x)}${!x.transfer && jrDay(n) ? `<br>JR-pas dag ${jrDay(n)} van ${JR[1] - JR[0] + 1}` : ''}</p>`
-    + (e ? `<div class="box"><b>${keuze || 'Ga je mee'} naar ${esc(e.naam)}${keuze ? '' : '?'}</b><small>${esc(cap(e.prijs))}. Beslissen: ${esc(e.beslis)}.</small></div>` : '')
+  return `<p class="over">Dag ${n} van ${LAST}${n === now() ? ', vandaag' : ''}</p><h1>${longDate(d)}</h1><p class="sub">${esc(d.x)}${!x.transfer && jrDay(n) ? `<br>JR-pas dag ${jrDay(n)} van ${jrLen()}` : ''}</p>`
+    + (e ? `<div class="box"><b>${keuze || 'Ga je mee'} naar ${esc(e.naam)}${keuze ? '' : '?'}</b><small>${e.prijs ? `Prijs ${esc(e.prijs)}. ` : ''}${e.beslis ? `Beslissen: ${esc(e.beslis)}.` : ''}</small></div>` : '')
+    + groepLijst(n)
     + (p.length ? sec('Plan') + planList(p) : '')
     + (!p.length ? `<p class="txt sub">${d.vrij ? 'Je hebt deze dag vrij en er staat nog niets gepland.' : 'De groepstijden volgen nog.'}</p>` : '')
     + travel(n)
     + (n >= now() && x.voorbereiden ? sec('De avond ervoor') + `<ul class="dots">${x.voorbereiden.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : '')
     + (kit.length ? sec('Bij de hand') + list(kit) : '')
     + (l.length ? sec('Vastgelegd', '', spent ? `${Y(spent)} · ${E(spent)}` : '') + list(l.map(logRow)) : '')
-    + (real(d.c) ? sec('Overnachting') + list([row({ a: HOTEL[d.c] && `toon:hotel:${d.c}`, lead: ic(I.hotel), t: esc(cap(d.hotel)), s: hotelSub(d.c) }), row({ a: `stad:${d.c}`, lead: ic(I.plekken), t: `Alles over ${esc(C[d.c].n)}` })]) : '')
+    + (real(d.c) ? sec('Overnachting') + list([row({ a: hotels()[d.c] && `toon:hotel:${d.c}`, lead: ic(I.hotel), t: esc(cap(d.hotel)), s: hotelSub(d.c) }), row({ a: `stad:${d.c}`, lead: ic(I.plekken), t: `Alles over ${esc(C[d.c].n)}` })]) : '')
     + (notes.length ? sec('Goed om te weten') + list(notes) : '')
     + `<div class="btns">${n > 1 ? `<button class="btn" data-a="dagnaar:${n - 1}">‹ ${day(n - 1).dt}</button>` : ''}${n < LAST ? `<button class="btn" data-a="dagnaar:${n + 1}">${day(n + 1).dt} ›</button>` : ''}</div>`;
 }
@@ -346,7 +353,7 @@ function vStad(c) {
     + sec('Dagen') + list(daysOf(c).map(dayRow))
     + (w.length || sights.length ? sec('Te doen') + list([...w.map(id => wishRow(id, c)), ...sights.map(k => row({ a: `dag:${k.dag}`, t: esc(k.n), s: `Op het programma, ${day(k.dag).dt}` }))]) : `${sec('Te doen')}<p class="txt sub">Nog geen wensen voor ${esc(C[c].n)}.</p>`)
     + (a.length ? sec('Kan overal') + list(a.map(id => wishRow(id))) : '')
-    + sec('Hotel') + list([row({ a: HOTEL[c] && `toon:hotel:${c}`, lead: ic(I.hotel), t: esc(hotelName(c)), s: hotelSub(c) })])
+    + sec('Hotel') + list([row({ a: hotels()[c] && `toon:hotel:${c}`, lead: ic(I.hotel), t: esc(hotelName(c)), s: hotelSub(c) })])
     + (notes.length ? sec('Goed om te weten') + list(notes) : '')
     + (spent ? sec('Geld') + list([row({ a: 'uitgaven', t: `Uitgegeven in ${esc(C[c].n)}`, end: `<b>${Y(spent)}</b>${E(spent)}` })]) : '');
 }
@@ -378,7 +385,7 @@ const googleUrl = p => `https://www.google.com/maps/search/?api=1&query=${p.exac
 function pin(id) {
   const [type, a, b] = id.split(':');
   if (type === 'stad') return { id, type, c: a, n: C[a].n, ll: C[a].ll };
-  if (type === 'hotel') { const h = HOTEL[a] || {}; return { id, type, c: a, n: hotelName(a), ll: h.ll || C[a].ll, approx: !h.ll, exact: !!h.ll, q: h.addr && !/…|\(例\)|（例）/.test(h.addr) ? h.addr.replace(/\n/g, ' ') : `${C[a].n}, Japan` }; }
+  if (type === 'hotel') { const h = hotels()[a] || {}; return { id, type, c: a, n: hotelName(a), ll: h.ll || C[a].ll, approx: !h.ll, exact: !!h.ll, q: h.addr && !/…|\(例\)|（例）/.test(h.addr) ? h.addr.replace(/\n/g, ' ') : `${C[a].n}, Japan` }; }
   if (type === 'wens') { const p = W[a].pl[+b]; return { ...p, id, type, w: a, i: +b, approx: !!p.llOngeveer }; }
   const k = KAART[+a]; return { ...k, id, type: k.soort === 'vliegveld' ? 'air' : 'zien' };
 }
@@ -431,12 +438,12 @@ const wishBtn = (id, done) => { const k = sleutel('wens|' + id); tickBase.set(k,
 
 // ---------- Hulp ----------
 function vHulp() {
-  const c = onTrip() && real(day(now()).c) ? day(now()).c : STEDEN.find(s => HOTEL[s]);
+  const c = onTrip() && real(day(now()).c) ? day(now()).c : STEDEN.find(s => hotels()[s]);
   const prep = checks(PREP, 'prep'), q = SYNC.queue.length;
   return `<h1>Hulp</h1><div class="btns" style="margin-top:14px">${NOOD.map(x => `<a class="btn sos" href="tel:${x.tel}"><b>${x.tel}</b><span>${esc(x.n)}</span></a>`).join('')}</div>`
-    + (GIDS ? `<div style="margin-top:8px">${list([belRij(GIDS)])}</div>` : '')
+    + (gids() ? `<div style="margin-top:8px">${list([belRij(gids())])}</div>` : '')
     + sec('Laat zien') + list([
-      c && HOTEL[c] ? row({ a: `toon:hotel:${c}`, t: 'Naar het hotel', s: `Voor de taxi in ${esc(C[c].n)}` }) : row({ a: 'praktisch', t: 'Naar het hotel', s: 'Adres volgt' }),
+      c && hotels()[c] ? row({ a: `toon:hotel:${c}`, t: 'Naar het hotel', s: `Voor de taxi in ${esc(C[c].n)}` }) : row({ a: 'praktisch', t: 'Naar het hotel', s: 'Adres volgt' }),
       ...Object.entries(K).map(([id, k]) => row({ a: `toon:k:${id}`, t: esc(k.t), s: ja(k.ja.replace(/\n/g, '')) }))])
     + sec('Zo zeg je het') + list([row({ a: 'zinnen', t: 'Zinnen met uitspraak', s: esc(ZIN.slice(0, 3).map(z => z[0]).join(', ')) })])
     + sec('Zo hoort het') + list(Object.entries(SPIEK).map(([id, s]) => row({ a: `spiek:${id}`, t: esc(s.t) })))
@@ -444,11 +451,11 @@ function vHulp() {
       row({ a: 'praktisch', t: 'Hotels en contacten', s: 'En wat je doet zonder telefoon' }),
       row({ a: 'voorbereiding', t: 'Checklists', s: `Voor vertrek ${prep.filter(i => i.done).length} van ${prep.length}, en de terugreis` }),
       row({ a: 'sync', t: 'Synchronisatie', s: q ? plural(q, 'vinkje wacht', 'vinkjes wachten') : 'Alles is bijgewerkt' }),
-      row({ a: 'proto', t: 'Weergave en prototype', s: `${{ system: 'Volgt de iPhone', light: 'Licht', dark: 'Donker' }[S.theme]}, ${esc(M().label.toLowerCase())}` })]);
+      row({ a: 'proto', t: 'Weergave en voorbeelden', s: `${{ system: 'Volgt de iPhone', light: 'Licht', dark: 'Donker' }[S.theme]}${echt() ? '' : ', voorbeeld: ' + esc(M().label.toLowerCase())}` })]);
 }
 const vZinnen = () => `<h1>Zinnen</h1><p class="sub">Tik op een zin om hem groot te laten zien.</p>` + list(ZIN.map((z, i) => `<div class="pl"><button class="pb" data-a="toon:z:${i}"><span class="g"><b>${esc(z[0])}</b><small style="font-size:1.06rem;color:var(--ink);margin-top:4px">${ja(z[1])}</small><small>${esc(z[2])}</small></span></button><button class="ck acc" data-a="zeg:${i}" aria-label="Spreek uit: ${esc(z[0])}">${I.spreek}</button></div>`)) + '<p class="note">De iPhone spreekt de zin uit met zijn eigen Japanse stem.</p>';
 const vSpiek = id => `<h1>${esc(SPIEK[id].t)}</h1>${SPIEK[id].steden ? `<p class="sub">Voor ${esc(SPIEK[id].steden.map(c => C[c].n).join(', '))}</p>` : ''}<ol class="steps">${SPIEK[id].items.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
-const vPraktisch = () => `<h1>Hotels en contacten</h1>` + sec('Hotels') + list(STEDEN.map(c => row({ a: HOTEL[c] && `toon:hotel:${c}`, lead: dayBox(daysOf(c)[0]), t: esc(hotelName(c)), s: `${esc(C[c].n)} · ${hotelSub(c)}` })))
+const vPraktisch = () => `<h1>Hotels en contacten</h1>` + sec('Hotels') + list(STEDEN.map(c => row({ a: hotels()[c] && `toon:hotel:${c}`, lead: dayBox(daysOf(c)[0]), t: esc(hotelName(c)), s: `${esc(C[c].n)} · ${hotelSub(c)}` })))
   + sec('Contacten') + list([...NOOD.map(x => row({ href: 'tel:' + x.tel, t: esc(x.n), end: `<b>${x.tel}</b>` })), ...CONTACT.map(belRij)])
   + sec('Telefoon kwijt of leeg') + '<p class="txt">Laat Claude voor vertrek een noodblad maken en bewaar de print bij je paspoort: hotels in het Japans, de reisleider, je verzekeraar en de ambassade.</p>'
   + (K.kwijt ? list([row({ a: 'toon:k:kwijt', lead: ic(I.toon), t: esc(K.kwijt.t), s: 'Laat zien in het Japans' })]) : '');
@@ -462,9 +469,10 @@ function vSync() {
   return `<h1>Synchronisatie</h1><p class="sub">${o ? 'Geen verbinding. Alles wat je ziet staat op je telefoon.' : SYNC.bezig ? 'Bezig met versturen' : 'Verbonden'}</p>` + list([
     row({ t: 'Laatst bijgewerkt', end: esc(SYNC.laatst || 'nog niet') }),
     row({ t: 'Toegang tot GitHub', end: SYNC.token ? `geldig tot ${esc(SYNC.token)}` : 'einddatum onbekend' }),
-    row({ t: 'Laatste fout', end: esc(SYNC.fout || 'geen') })])
+    row({ t: 'Laatste fout', end: esc(SYNC.fout || 'geen') }),
+    ...(SYNC.stuk?.length ? [row({ t: 'Niet te lezen', s: esc(SYNC.stuk.join(', ')) + '. Vraag Claude om het te herstellen.' })] : [])])
     + sec('Nog te versturen', '', q.length || '') + (q.length ? list(q.map(q => row({ t: esc(q.x), s: q.on ? 'Afgevinkt' : 'Vinkje weggehaald' }))) : '<p class="txt sub">Niets, je vinkjes staan op GitHub en Claude kan ze zien.</p>')
-    + (echt() ? '' : '<p class="note">Je bekijkt een nagedaan moment. Vinkjes die je daarin zet, blijven op deze telefoon.</p>')
+    + (echt() ? '' : '<p class="note">Je bekijkt een voorbeeld. Vinkjes die je daarin zet, blijven op deze telefoon.</p>')
     + `<div class="btns"><button class="btn" data-a="nubij" ${o ? 'disabled style="opacity:.5"' : ''}>${o ? 'Bijwerken kan als je weer verbinding hebt' : 'Nu bijwerken'}</button>${window.tokenScherm ? '<button class="btn" data-a="token">Ander token</button>' : ''}</div>`;
 }
 
@@ -601,7 +609,7 @@ function pinCard(ids) {
   const b = [];
   if (p.type === 'stad') b.push(`<button class="btn main" data-a="stad:${p.c}">Alles over ${esc(p.n)}</button>`, `<button class="btn" data-a="scope:${p.c}">Zoom in</button>`);
   else {
-    b.push(p.type === 'wens' ? `<button class="btn main" data-a="wens:${p.w}">Bekijk</button>` : p.type === 'hotel' ? (HOTEL[p.c] ? `<button class="btn main" data-a="toon:hotel:${p.c}">Toon adres</button>` : `<button class="btn main" data-a="stad:${p.c}">Bekijk</button>`) : `<button class="btn main" data-a="dag:${p.dag}">Bekijk dag</button>`,
+    b.push(p.type === 'wens' ? `<button class="btn main" data-a="wens:${p.w}">Bekijk</button>` : p.type === 'hotel' ? (hotels()[p.c] ? `<button class="btn main" data-a="toon:hotel:${p.c}">Toon adres</button>` : `<button class="btn main" data-a="stad:${p.c}">Bekijk</button>`) : `<button class="btn main" data-a="dag:${p.dag}">Bekijk dag</button>`,
       `<a class="btn" target="_blank" rel="noopener" href="${esc(appleUrl(p))}">Kaarten</a>`, `<a class="btn" target="_blank" rel="noopener" href="${esc(googleUrl(p))}">Google</a>`);
   }
   return `<div class="card" role="dialog" aria-label="${esc(p.n)}"><div class="top"><div class="g"><h2>${esc(p.n)}</h2><p>${p.type === 'wens' ? esc(W[p.w].t) + '<br>' : ''}${pinSub(p)}</p></div><button class="x" data-a="sluit" aria-label="Sluit">${I.x}</button></div><div class="btns">${b.join('')}</div></div>`;
@@ -626,15 +634,15 @@ function calcOut() {
 }
 function vCalc() {
   const c = U.calc, y = c.dir === 'y', top = seg('tool', c.tool, [['geld', 'Geld'], ['maten', 'Maten']]);
-  if (c.tool === 'maten') return sheet(top, `<h2 style="font-size:1.06rem;margin-top:18px">Schoenen</h2><p class="sub" style="font-size:.88rem">EU-maat, en eronder de Japanse maat in cm</p><div class="size">${SCHOEN.map(([a, b]) => `<div class="${a === MIJN.schoen ? 'me' : ''}"><small>${a}</small><b>${b}</b></div>`).join('')}</div>
-    <h2 style="font-size:1.06rem;margin-top:18px">Kleding</h2><p class="sub" style="font-size:.88rem">Jouw maat thuis, en eronder wat je in Japan pakt</p><div class="size">${KLEDING.map(([a, b]) => `<div class="${a === MIJN.kleding ? 'me' : ''}"><small>${a}</small><b>${b}</b></div>`).join('')}</div>
-    <p class="note">Jij: schoen ${MIJN.schoen}, voet ${esc(MIJN.voet)}, kleding ${esc(MIJN.kleding)}. Merken verschillen, dus pas altijd even.</p>`);
+  if (c.tool === 'maten') return sheet(top, `<h2 style="font-size:1.06rem;margin-top:18px">Schoenen</h2><p class="sub" style="font-size:.88rem">EU-maat, en eronder de Japanse maat in cm</p><div class="size">${SCHOEN.map(([a, b]) => `<div class="${a === DATA.MIJN?.schoen ? 'me' : ''}"><small>${a}</small><b>${b}</b></div>`).join('')}</div>
+    <h2 style="font-size:1.06rem;margin-top:18px">Kleding</h2><p class="sub" style="font-size:.88rem">Jouw maat thuis, en eronder wat je in Japan pakt</p><div class="size">${KLEDING.map(([a, b]) => `<div class="${a === DATA.MIJN?.kleding ? 'me' : ''}"><small>${a}</small><b>${b}</b></div>`).join('')}</div>
+    <p class="note">${DATA.MIJN ? 'De gemarkeerde maten zijn die van jou.' : 'Geef je maten door aan Claude, dan staan ze hier gemarkeerd.'} Merken verschillen, dus pas altijd even.</p>`);
   const k = (d, j) => `<button data-a="toets:${d}">${d}${y && j ? `<small lang="ja">${j}</small>` : ''}</button>`, u = (j, n) => `<button class="k" data-a="toets:${j}" ${y ? '' : 'disabled'}><span lang="ja">${j}</span><small>${n}</small></button>`;
   return sheet(top, `<div class="sec" style="margin:12px 0 -8px"><span>${y ? 'Yen naar euro' : 'Euro naar yen'}</span><button data-a="draai">${y ? 'Euro naar yen' : 'Yen naar euro'}</button></div><div class="calc" id="calcout" aria-live="polite">${calcOut()}</div>
   <div class="keys">${k(1, '一')}${k(2, '二')}${k(3, '三')}${u('万', '10.000')}${k(4, '四')}${k(5, '五')}${k(6, '六')}${u('千', '1.000')}${k(7, '七')}${k(8, '八')}${k(9, '九')}${u('百', '100')}${k('000')}${k(0, '〇')}<button data-a="toets:⌫" aria-label="Wis laatste" style="display:grid;place-items:center">${svg('<path d="M9 5.500h11v13H9L3.500 12z"/><path d="M12 9.500l5 5M17 9.500l-5 5"/>', 26)}</button>${u('十', '10')}</div>
-  <p class="note">Koers ¥${RATE} per euro${onTrip() ? `, van ${esc(TRIP.koersDatum)}.` : '. Btw betaal je in de winkel en vraag je bij vertrek terug.'}</p>`);
+  <p class="note">Koers ¥${RATE} per euro, van ${esc(KOERS)}. Btw betaal je in de winkel en vraag je bij vertrek terug.</p>`);
 }
-const protoBody = () => `<p class="sub">Alleen in dit prototype: doe alsof het een ander moment is.</p>${list(Object.entries(MOMENT).map(([k, m]) => row({ a: `moment:${k}`, t: esc(m.label), end: S.moment === k ? `<span class="acc">${I.check}</span>` : ' ', chev: false })))}
+const protoBody = () => `<p class="sub">Bekijk hoe de app er tijdens de reis uitziet. De plannen, tijden en uitgaven in een voorbeeld zijn verzonnen.</p>${list([['nu', { label: 'Nu, met je eigen gegevens' }], ...Object.entries(VB.MOMENT)].map(([k, m]) => row({ a: `moment:${k}`, t: esc(m.label), end: S.moment === k ? `<span class="acc">${I.check}</span>` : ' ', chev: false })))}
   ${seg('thema', S.theme, [['system', 'Systeem'], ['light', 'Licht'], ['dark', 'Donker']])}${seg('net', S.offline ? 'uit' : 'aan', [['aan', 'Online'], ['uit', 'Offline']])}
   <div class="btns"><button class="btn" data-a="wis">Wis de proefvinkjes</button></div>`;
 function vToon({ k, id, i }) {
@@ -642,7 +650,7 @@ function vToon({ k, id, i }) {
   if (k === 'k') { const x = K[id]; big = x.ja; nl = x.nl; small = x.telnl; extra = (x.uitleg ? `<span class="adr" lang="ja">${esc(x.uitleg)}</span>` : '') + (x.tel ? `<span class="tel">${esc(x.tel)}</span>` : ''); }
   if (k === 'z') { const z = ZIN[id]; big = z[1]; nl = z[0]; small = z[2]; }
   if (k === 'p') { const p = W[id].pl[i]; lead = 'ここへ行きたいです。'; big = p.ja || p.n; extra = p.addr ? `<span class="adr" lang="ja">${esc(p.addr)}</span>` : ''; nl = 'Ik wil hierheen.'; small = p.ja ? `${p.n}, ${city1(p)}` : `${city1(p)}. De Japanse naam is nog niet bekend.`; }
-  if (k === 'hotel') { const h = HOTEL[id]; lead = 'この住所までお願いします。'; big = h.ja; extra = `<span class="adr" lang="ja">${esc(h.addr)}</span>${h.tel ? `<span class="tel">${esc(h.tel)}</span>` : ''}`; nl = 'Naar dit adres, alstublieft.'; small = `${hotelName(id)}, ${C[id].n}`; }
+  if (k === 'hotel') { const h = hotels()[id]; lead = 'この住所までお願いします。'; big = h.ja; extra = `<span class="adr" lang="ja">${esc(h.addr)}</span>${h.tel ? `<span class="tel">${esc(h.tel)}</span>` : ''}`; nl = 'Naar dit adres, alstublieft.'; small = `${hotelName(id)}, ${C[id].n}`; }
   const lines = big.split('\n'), em = Math.max(...lines.map(l => [...l].reduce((s, c) => s + (c.charCodeAt(0) < 0x2000 ? .6 : 1), 0))), w = document.getElementById('app').clientWidth - 44;
   const size = Math.max(30, Math.min(68, Math.floor(w / em), Math.floor(470 / (lines.length * 1.38))));
   return `<button class="toon" data-a="sluit"><span class="mid">${lead ? `<span class="lead" lang="ja">${lead}</span>` : ''}<span lang="ja" class="${lines.length > 1 ? 'vast' : ''}" style="font-size:${size}px">${esc(big)}</span>${extra}</span><span class="nl">${esc(nl)}${small ? `<span>${esc(small)}</span>` : ''}<span>Tik ergens om te sluiten</span></span></button>`;
@@ -706,7 +714,7 @@ function render(anim) {
 let lock = null, before = null;
 function drawModal() {
   const m = N.modal, k = m ? `${m.m}${m.m === 'pin' ? '' : key(m)}` : '';
-  const html = !m ? '' : m.m === 'pin' ? pinCard(m.ids) : m.m === 'toon' ? vToon(m) : m.m === 'plek' ? placeSheet(m.w, m.i) : m.m === 'reken' ? vCalc() : m.m === 'lijst' ? sheet(`<h2>${U.scope.d ? longDate(day(U.scope.d)) : esc(C[U.scope.c].n)}</h2>`, list(placesIn(U.scope).map(placeRow))) : sheet('<h2>Prototype</h2>', protoBody());
+  const html = !m ? '' : m.m === 'pin' ? pinCard(m.ids) : m.m === 'toon' ? vToon(m) : m.m === 'plek' ? placeSheet(m.w, m.i) : m.m === 'reken' ? vCalc() : m.m === 'lijst' ? sheet(`<h2>${U.scope.d ? longDate(day(U.scope.d)) : esc(C[U.scope.c].n)}</h2>`, list(placesIn(U.scope).map(placeRow))) : sheet('<h2>Weergave en voorbeelden</h2>', protoBody());
   if (modalEl._h !== html) { modalEl.innerHTML = html; modalEl._h = html; if (k === shownModal) modalEl.querySelectorAll('.sheet,.scrim,.card').forEach(e => { e.style.animation = 'none'; }); }
   const block = m && m.m !== 'pin';
   layers.inert = !!block; $('.tabs').inert = !!block;
@@ -740,7 +748,11 @@ function tick(k) {
 }
 // Hoort deze tik in de repo? Dan gaat hij in de wachtrij van SYNC.
 function naarRepo(k, on) {
-  const [, soort, id] = /^(prep|terug|wens)\|(.+)$/.exec(k) || [];
+  const [, soort, id] = /^(prep|terug|wens|plan)\|(.+)$/.exec(k) || [];
+  if (soort === 'plan') {
+    const [, iso, regel] = /^([^|]+)\|(.+)$/.exec(id) || [], n = D.findIndex(d => d.iso === iso) + 1, p = (PLAN[n] || []).find(p => p.regel === regel); if (!p) return false;
+    SYNC.tik({ k, on, soort, x: regel, file: `reis/dagen/${iso}.md` }, p.s === 'x'); return true;
+  }
   if (soort === 'wens') {
     const w = W[id]; if (!w?.file) return false;
     if (w.st !== 'gedaan') store.set('was.' + id, w.st);
@@ -748,12 +760,6 @@ function naarRepo(k, on) {
   }
   const p = soort && (soort === 'prep' ? PREP : TERUG).find(p => p.x === id); if (!p) return false;
   SYNC.tik({ k, on, soort, x: id, file: 'voorbereiding.md' }, !!p.on); return true;
-}
-// Vinkjes van voor de koppeling: die van "Voor vertrek" alsnog versturen, de rest (proefvinkjes) vergeten.
-if (PREP.length) for (const k of Object.keys(S.ticks)) if (/^(prep|terug|wens)\|/.test(k) && !(k.startsWith('wens|') && W[k.slice(5)] && !W[k.slice(5)].file)) {
-  const nk = k.replace(/\u00ad/g, ''), p = nk.startsWith('prep|') && PREP.find(p => 'prep|' + p.x === nk);
-  if (p && !!p.on !== S.ticks[k]) naarRepo(nk, S.ticks[k]);
-  delete S.ticks[k]; store.set('ticks', S.ticks);
 }
 function setMoment(m) { S.moment = m; store.set('moment', m); reset(); }
 function reset() { live.splice(0).forEach(L => L.el.remove()); active = null; visit = null; ver++; U.reis = 'dagen'; U.log = 'alles'; U.scope = { c: null, d: null }; N = fresh(); history.pushState({ n: N }, ''); render(); }
@@ -784,7 +790,7 @@ const A = {
   toggledone() { visit.open = !visit.open; refresh(); },
   tick,
   pinhit: (_, el) => hitPins(el.dataset.ids.split(' ')),
-  pin(id) { if (offline() || G.state === 'fail') { const p = pin(id); return p.type === 'wens' ? modal('plek', { w: p.w, i: p.i }) : p.type === 'hotel' ? (HOTEL[p.c] ? A.toon('hotel:' + p.c) : push('stad', p.c)) : push('dag', p.dag); } go(n => { n.modal = { m: 'pin', ids: [id] }; }, !!N.modal); },
+  pin(id) { if (offline() || G.state === 'fail') { const p = pin(id); return p.type === 'wens' ? modal('plek', { w: p.w, i: p.i }) : p.type === 'hotel' ? (hotels()[p.c] ? A.toon('hotel:' + p.c) : push('stad', p.c)) : push('dag', p.dag); } go(n => { n.modal = { m: 'pin', ids: [id] }; }, !!N.modal); },
   plek(v) { const [w, i] = v.split(':'); go(n => { n.modal = { m: 'plek', w, i: +i }; }, !!N.modal); },
   toon(v) { const [k, id, i] = v.split(':'); go(n => { n.modal = { m: 'toon', k, id, i }; }); },
   lijst: () => modal('lijst'), reken: () => modal('reken'), proto: () => modal('proto'),
@@ -825,5 +831,13 @@ paint();
 if (history.state?.n) N = history.state.n; else history.replaceState({ n: N }, '');
 drawPanel(); render();
 SYNC.veranderd = () => { refresh(); drawPanel(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && echt() && !N.modal) { dagNu = now(); visit = null; refresh(); } });
+let minuut = hhmm(new Date()), dagNu = now();
+setInterval(() => {
+  const m = hhmm(new Date()); if (document.hidden || !echt() || m === minuut) return; minuut = m;
+  if (N.modal) return; if (dagNu !== now()) { dagNu = now(); visit = null; }
+  const h = visit?.hero && plan(dagNu).find(i => i.key === visit.hero); if (h && mins(clock()) - mins(h.t) > 20) visit = null;
+  refresh();
+}, 5000);
 SYNC.stuur();
 })();

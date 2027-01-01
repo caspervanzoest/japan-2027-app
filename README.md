@@ -6,12 +6,13 @@ Deze repo bevat alleen code. De reisdata staat in een aparte privérepo. De app 
 
 ## Onderdelen
 
-- `docs/`: de PWA, gepubliceerd via GitHub Pages (branch `main`, map `/docs`). Voor nu is het de klikbare mock van het ontwerp: `index.html` haalt de gegevens op en laadt daarna `app.js` en `app.css`. De kaart gebruikt MapLibre (`vendor/`) met tegels van OpenFreeMap. De chat met de assistent is in december 2026 vervallen; chatten gaat via de T3-app.
+- `docs/`: de PWA, gepubliceerd via GitHub Pages (branch `main`, map `/docs`). `sync.js` haalt de bestanden op en schrijft vinkjes terug, `gegevens.js` maakt van de markdown gegevens, `app.js` is het scherm. De kaart gebruikt MapLibre (`vendor/`) met tegels van OpenFreeMap. Chatten gaat via de T3-app.
+- `test/gegevens.mjs`: controleert de markdownbestanden van de privérepo, `node test/gegevens.mjs <pad>`.
 - `agent/`: `japan-agent`, een Rust-programma dat op de server draait.
 
 ## Hoe de PWA werkt
 
-**Reisdata.** `docs/sync.js` leest de gegevens via de contents-API van GitHub, met een fine-grained token dat alleen bij de privérepo kan, en bewaart een kopie in `localStorage` voor offline. Een vinkje gaat in een wachtrij en na 2,5 seconde (tijd om een mistik terug te draaien) als één gewijzigde regel naar de repo. Bij een 409 leest de app opnieuw en past hij dezelfde wijziging toe. Zonder bereik blijft de wachtrij staan. Vinkjes in een nagedaan moment blijven op de telefoon.
+**Reisdata.** `docs/sync.js` vraagt via de API van GitHub eerst de bestandenlijst op en daarna alleen de bestanden die veranderd zijn, met een fine-grained token dat alleen bij de privérepo kan, en bewaart een kopie in `localStorage` voor offline. Een vinkje gaat in een wachtrij en na 2,5 seconde (tijd om een mistik terug te draaien) als één gewijzigde regel naar de repo. Bij een 409 leest de app opnieuw en past hij dezelfde wijziging toe. Zonder bereik blijft de wachtrij staan. Vinkjes in een nagedaan moment blijven op de telefoon.
 
 **T3-API (uit de vroegere chat, ter naslag).** De chat praatte met een eigen T3 Code-server (T3 0.1.17, orchestratieprotocol 2), bereikbaar via T3 Connect. Het is de interne API van T3, die per versie kan veranderen. Daarom staat de T3-versie op de server vast.
 

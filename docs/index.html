@@ -26,6 +26,7 @@
 <div class="topbalk"></div>
 <div id="app"></div>
 <script src="vendor/japan-kust.js"></script>
+<script src="gegevens.js"></script>
 <script src="sync.js"></script>
 <script>
 // Deze pagina staat openbaar op GitHub Pages en bevat geen reisdata. De gegevens komen uit de
@@ -51,6 +52,9 @@ function gate(msg, terug) {
 }
 (async () => {
   await SYNC.start();                                        // vult window.DATA; offline met de bewaarde kopie
+  if (!window.DATA && LS.get('ghtok') && !SYNC.fout) {       // wel een token, maar nog nooit iets opgehaald
+    document.getElementById('app').innerHTML = '<div class="gate"><h1>Japan</h1><p>Je reisgegevens staan nog niet op deze telefoon. Open de app één keer met internet.</p><button onclick="location.reload()">Opnieuw proberen</button></div>'; return;
+  }
   if (!window.DATA) return gate(SYNC.fout);
   const s = document.createElement('script'); s.src = 'app.js'; document.body.appendChild(s);
 })();

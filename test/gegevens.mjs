@@ -1,0 +1,23 @@
+// node test/gegevens.mjs <pad naar de privérepo>. Vergelijkt de eigen YAML-lezer met PyYAML en controleert de gegevens.
+import { readFileSync, readdirSync } from 'fs'; import { execFileSync } from 'child_process'; import { isDeepStrictEqual as gelijk } from 'util';
+await import('../docs/gegevens.js'); const { yaml, bouw, plan } = globalThis.GEGEVENS;
+const R = process.argv[2].replace(/\/?$/, '/'); let fout = 0; const t = (n, v, x = '') => { if (!v) fout++; console.log(v ? 'ok  ' : 'FOUT', n, v ? '' : JSON.stringify(x)); };
+const files = {}; for (const m of ['reis/dagen', 'wensen', 'log', 'notities']) for (const f of readdirSync(R + m)) if (f.endsWith('.md')) files[`${m}/${f}`] = readFileSync(`${R}${m}/${f}`, 'utf8');
+files['praktisch.md'] = readFileSync(R + 'praktisch.md', 'utf8');
+const extra = ['a: 1\nb:\n- x\n- "y # z"\nc: # leeg\nd: \'it\'\'s\'', 'l:\n  - naam: A\n    ll: [1.5, -2]\n    sub:\n      k: "v"\n  - naam: B # noot\nt: |\n  een\n\n  twee\nu: [a, "b, c", 3]\nz: {}', 'x: http://a.b/c#d\ny: null\nq: ~\ntijd: "12:41"'];
+const bron = [...Object.values(files).map(s => /^---\n([\s\S]*?)\n---/.exec(s)[1]), ...extra];
+const py = JSON.parse(execFileSync('python3', ['-c', 'import yaml,json,sys\nclass L(yaml.SafeLoader):pass\nL.yaml_implicit_resolvers={k:[x for x in v if x[0]!="tag:yaml.org,2002:timestamp"] for k,v in yaml.SafeLoader.yaml_implicit_resolvers.items()}\nprint(json.dumps([yaml.load(s,L) for s in json.load(sys.stdin)]))'], { input: JSON.stringify(bron), encoding: 'utf8' }));
+const trim = o => typeof o === 'string' ? o.replace(/\n+$/, '') : Array.isArray(o) ? o.map(trim) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, trim(v)])) : o;
+const af = bron.map((s, i) => [yaml(s), trim(py[i]), i]).filter(([a, b]) => !gelijk(a, b)); t(`YAML gelijk aan PyYAML (${bron.length})`, !af.length, af[0]);
+const vast = JSON.parse(readFileSync(R + 'app/gegevens.json', 'utf8')), g = bouw(files, vast);
+t('geen bestanden met fouten', !g.fouten.length, g.fouten); t('16 dagen op volgorde', g.D.length === 16 && g.D.every((d, i) => d.n === i + 1));
+t('elke dag een bekende stad', g.D.every(d => vast.C[d.c])); t('wensen in het plan bestaan', Object.values(g.PLAN).flat().every(i => !i.w || g.W[i.w]));
+t('kaartjes hebben Japans', Object.values(g.K).every(k => /[\u3040-\u9fff]/.test(k.ja) && k.nl)); t('kaartjes bij wensen bestaan', Object.values(g.K).every(k => !k.wens || g.W[k.wens]), g.K);
+const P = plan('## Plan\n<!-- - [ ] nee -->\n- [ ] 9:05 Ontbijt · contant · neem trui mee\n- [x] Zonder tijd\n- [!] 09:30 Verzamelen · groep\n- [?] 11:00 Iets · voorstel · wens: a-b · boeking: K7 Q2\n\n## Notities\n- [ ] 12:00 niet\n');
+t('planregels', P.length === 4 && P[0].t === '09:05' && P[0].cash && P[0].nt === 'neem trui mee' && P[1].s === 'x' && P[2].s === '!' && P[3].w === 'a-b' && P[3].b === 'K7 Q2', P);
+const l = bouw({ ...files, [`log/${g.D[2].iso}T1230-ramen.md`]: '---\nsoort: eten\nprijs_yen: 1200\ncijfer: 4\nbetaald: contant\nplek: Namba\n---\n\nRamen met ei.\n', 'log/kapot.md': '---\n: :\n  x\n---\n' }, vast);
+t('logbericht', l.LOG.length === 1 && l.LOG[0].d === 3 && l.LOG[0].t === '12:30' && l.LOG[0].x === 'Ramen met ei' && l.LOG[0].y === 1200, l.LOG); t('kapot bestand slaat alleen zichzelf over', l.fouten.length === 1 && l.D.length === 16, l.fouten);
+const { geldig } = globalThis.GEGEVENS; t('half bestand herkend', !geldig('reis/dagen/x.md', '---\ndag: [\n---\n') && !geldig('reis/dagen/2000-01-01.md', '---\ntitel: x\n---\n') && Object.entries(files).every(([p, s]) => geldig(p, s)));
+const h = bouw({ ...files, 'praktisch.md': '---\nhotels:\n  Osaka:\n    naam: Hotel A\n    japans: ホテルA\n    adres: 大阪市\n    telefoon: "06-1"\ncontacten:\n  - naam: Yuki\n    gids: true\n    telefoon: "+81 90"\nmaten:\n  schoen: EU 43\n---\n' }, vast);
+t('hotel, gids en maten', h.HOTEL.OS.ja === 'ホテルA' && h.K.kwijt.tel === '+81 90' && h.MIJN.schoen === 43, h.HOTEL);
+console.log(fout ? `${fout} fout` : 'alles goed'); console.log(Object.entries(g.PLAN).filter(x => x[1].length).map(x => x[0] + ': ' + x[1].map(i => `${i.s} ${i.t} ${i.x} [${i.w}] ${i.nt || ''}`)).join('\n')); process.exit(fout ? 1 : 0);
